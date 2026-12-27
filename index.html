@@ -74,7 +74,7 @@ select{background:var(--deep)}
   <p>Kamera seuraa sormiasi. Piirrä koskettimet paperille tai soita ruudulla näkyviä koskettimia ilmassa.</p>
   <div class="go">
    <button class="main" id="goPaper">Soita paperilla<small>Kamera katsoo paperia, sormet koskettavat pöytää</small></button>
-   <button class="main" id="goAir">Soita ilmassa<small>Paperia ei tarvita, näpäytä etusormella</small></button>
+   <button class="main" id="goAir">Soita ilmassa<small>Paperia ei tarvita, upota sormi koskettimeen</small></button>
   </div>
   <div class="sheet">
    <label for="count">Valkoisia koskettimia</label>
@@ -114,8 +114,11 @@ select{background:var(--deep)}
    <label>Matalin C<select id="oct"><option value="36">C2, basso</option><option value="48">C3, matala</option><option value="60">C4, keski-C</option><option value="72">C5, korkea</option></select></label>
    <label>Soittavat sormet<select id="fingers"><option value="all">Kaikki</option><option value="index">Etusormet</option></select></label>
    <label>Herkkyys<input id="sens" type="range" min="0" max="100" value="50"></label>
+   <label>Mustat koskettimet<input id="blacks" type="checkbox"></label>
+   <label id="micRow">Kuuntele napautuksia<input id="mic" type="checkbox"></label>
    <label>Pedaali pohjassa<input id="pedal" type="checkbox"></label>
   </div>
+  <p id="rate" hidden></p>
   <div class="row"><button id="swap">Vaihda kamera</button><button id="mirror">Peilaa kuva</button><button id="home2">Lopeta</button></div>
  </div>
 </section>
@@ -131,7 +134,7 @@ const WHITE=[0,2,4,5,7,9,11];
 const FULL=['thumb','index','middle','ring','pinky'], TIP=[4,8,12,16,20], BASE=[2,5,9,13,17];
 
 /* ---------- Asetukset ---------- */
-const S={count:10,oct:60,sound:'piano',sens:50,pedal:false,facing:'user',mirror:true,paperFingers:'all',airFingers:'index'};
+const S={count:10,oct:60,sound:'piano',sens:50,pedal:false,facing:'user',mirror:true,paperFingers:'all',airFingers:'index',paperBlacks:true,airBlacks:false,mic:true};
 try{Object.assign(S,JSON.parse(localStorage.getItem('paperipiano')||'{}'))}catch{}
 const save=()=>{try{localStorage.setItem('paperipiano',JSON.stringify(S))}catch{}};
 let mode='paper', step='corners', quad=[], borders=[], cal=null;
@@ -185,7 +188,7 @@ function warmUp(){
   (function go(){if(!list.length||S.sound!==k)return;sample(k,list.shift());setTimeout(go,0)})();
 }
 function noteOn(id,midi,vel=.7){
-  audio();noteOff(id,true);
+  audio();noteOff(id,true);lastNote=performance.now();
   // Sama sävel uudelleen: vaimenna edellinen
   for(const [k,v] of voices)if(v.midi===midi)noteOff(k,true);
   const g=ac.createGain(),t=ac.currentTime;let src;
@@ -208,6 +211,38 @@ function noteOff(id,force){
   v.g.gain.setTargetAtTime(0,t,force?.03:.09);v.src.stop(t+.7);
   voices.delete(id);paintDemo();
 }
+/* ---------- Napautuksen kuuntelu ---------- */
+// Vertaa äänen hetkellistä voimakkuutta taustaan. Tausta seuraa mukana, joten soiva piano tai humina ei laukaise.
+const EAR=`registerProcessor('ear',class extends AudioWorkletProcessor{
+  constructor(){super();this.p=0;this.fast=0;this.slow=1e-7;this.rest=.3;this.k=8;this.n=0;this.top=0;this.port.onmessage=e=>this.k=e.data}
+  process([[x]]){
+    if(!x)return true;
+    let e=0;for(const v of x){const d=v-.95*this.p;this.p=v;e+=d*d}
+    e/=x.length;const dt=x.length/sampleRate;
+    this.fast+=.6*(e-this.fast);this.rest-=dt;this.top=Math.max(this.top,this.fast);
+    if(this.rest<=0&&this.fast>this.k*this.slow&&this.fast>3e-8){this.rest=.08;this.port.postMessage({tap:this.fast/this.slow})}
+    this.slow=Math.max(1e-9,this.slow+(this.fast-this.slow)*dt/.12);
+    if(++this.n%16===0){this.port.postMessage({level:this.top});this.top=0}
+    return true}
+})`;
+let ear=null,micStream=null,lastNote=-1e9,tap=null,flash=0;
+const earK=()=>4+8*(1.5-S.sens/100);
+async function openEar(){
+  closeEar();
+  micStream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+  const url=URL.createObjectURL(new Blob([EAR],{type:'text/javascript'}));
+  if(!ac.ear){await ac.audioWorklet.addModule(url).catch(()=>ac.audioWorklet.addModule('data:text/javascript,'+encodeURIComponent(EAR)));ac.ear=true}
+  ear=new AudioWorkletNode(ac,'ear',{numberOfOutputs:0});
+  ear.port.postMessage(earK());
+  ear.port.onmessage=e=>{
+    const now=performance.now();
+    if(e.data.tap&&step==='play'&&now-lastNote>110+1000*(ac.outputLatency||0)){flash=now;tap={t:now};matchTap(now)}
+    if(e.data.level!==undefined&&!teachBuf&&step==='play')$('bar').firstChild.style.width=(now-flash<130?100:clamp(20*Math.log10(e.data.level/1e-8)*.6,0,60))+'%';
+  };
+  ac.createMediaStreamSource(micStream).connect(ear);
+}
+function closeEar(){ear?.port.close();ear?.disconnect();ear=null;micStream?.getTracks().forEach(t=>t.stop());micStream=null;tap=null}
+
 const allOff=()=>{for(const k of [...voices.keys()])noteOff(k,true)};
 const isOn=m=>{for(const v of voices.values())if(v.midi===m&&v.down)return true;return false};
 
@@ -218,7 +253,7 @@ function layout(){
   const n=+S.count,b=borders.length===n+1?borders:evenBorders(),ws=[],bs=[];
   for(let i=0;i<n;i++){
     ws.push({midi:whiteMidi(i),u0:b[i],u1:b[i+1],v0:0,v1:1});
-    if(i<n-1&&whiteMidi(i+1)-whiteMidi(i)===2){
+    if(S[mode+'Blacks']&&i<n-1&&whiteMidi(i+1)-whiteMidi(i)===2){
       const h=.3*Math.min(b[i+1]-b[i],b[i+2]-b[i+1]);
       bs.push({midi:whiteMidi(i)+1,u0:b[i+1]-h,u1:b[i+1]+h,v0:0,v1:.6,black:true});
     }
@@ -285,10 +320,10 @@ class Euro{ // One Euro -suodin: tasainen paikallaan, nopea liikkeessä
     if(this.x===undefined)return this.x=x;
     const a=c=>1/(1+1/(2*Math.PI*c*dt));
     this.v+=a(4)*((x-this.x)/dt-this.v);
-    return this.x+=a(2+9*Math.abs(this.v))*(x-this.x);
+    return this.x+=a(3+14*Math.abs(this.v))*(x-this.x);
   }
 }
-const newFinger=()=>({ex:new Euro,ey:new Euro,s:null,armed:false,down:false,peak:0,strike:false,key:null});
+const newFinger=()=>({ex:new Euro,ey:new Euro,s:null,armed:false,down:false,key:null,log:[]});
 let hands=[],teachBuf=null;
 function track(list,t){
   // Yhdistä havainnot edellisen kuvan käsiin ranteen paikan perusteella
@@ -320,46 +355,88 @@ function onHands(list,t){
   const inv=invert(homography(quad)),only=(mode==='air'?S.airFingers:S.paperFingers)==='index';
   const ease=1.5-S.sens/100; // 0.5 herkkä ... 1.5 jäykkä
   for(const h of list){
-    const s=h.slot,dt=s.dt,fired=[];
+    const s=h.slot,dt=s.dt;
     h.tips=[];
     s.fingers.forEach((q,f)=>{
       const x=q.ex.f(h.p[TIP[f]].x,dt),y=q.ey.f(h.p[TIP[f]].y,dt),o=apply(inv,x,y),key=keyAt(o.x,o.y),id=s.id+f;
       const use=!only||f===1;
       h.tips.push({x,y,q,use});
       if(!use||step!=='play'){if(q.down){q.down=false;noteOff(id)}q.armed=false;return}
-      if(mode==='paper'&&cal){
-        const c=cal[s.side][f],raw=features(h,f).reduce((a,v,i)=>a+v*c.w[i],-c.b)/c.span,prev=q.s??raw;
-        q.s=prev+.65*(raw-prev);
-        const on=.4+.4*ease*.6,off=on-.2; // ~0.64 / 0.44 oletuksella
-        if(q.s<off){q.armed=true;if(q.down){q.down=false;noteOff(id)}}
-        if(q.armed&&!q.down&&q.s>on){
-          q.armed=false;q.down=true;q.key=key;
-          if(key)noteOn(id,key.midi,.35+.09*(q.s-prev)/dt);
-        }
-      }else{
-        // Näpäytys: nopea liike alas, joka pysähtyy
-        const v=q.ey.v/h.size,go=1.5*ease;
-        const straight=f===0||Math.hypot(h.w[TIP[f]].x-h.w[0].x,h.w[TIP[f]].y-h.w[0].y,h.w[TIP[f]].z-h.w[0].z)>1.08*Math.hypot(h.w[TIP[f]-2].x-h.w[0].x,h.w[TIP[f]-2].y-h.w[0].y,h.w[TIP[f]-2].z-h.w[0].z);
-        if(!q.strike&&v>go*.5){q.strike=true;q.y0=y;q.peak=0}
-        if(q.strike){
-          q.peak=Math.max(q.peak,v);
-          if(v<q.peak*.4){
-            q.strike=false;const travel=(y-q.y0)/h.size;
-            if(q.peak>go&&travel>.12*ease&&key&&(straight||mode==='paper'))fired.push({q,id,key,y,travel,peak:q.peak});
-          }
-        }
-        if(q.down){q.yMax=Math.max(q.yMax,y);if(q.yMax-y>.16*h.size||!key){q.down=false;noteOff(id)}}
+      if(mode==='air'){air(q,o,id);return}
+      // Liikehistoria 0,3 s: tästä nähdään, mikä sormi juuri painui alas
+      const b=h.p[BASE[f]];
+      q.log.push({t,y:y/h.size,x:x/h.size,rx:(x-b.x)/h.size,ry:(y-b.y)/h.size});
+      while(q.log[0].t<t-300)q.log.shift();
+      q.at={o,id,t};
+      const n=q.log[q.log.length-1];
+      if(q.down){ // sävel loppuu, kun sormi nousee
+        q.low=Math.max(q.low,n.ry+n.y);
+        if(t-q.since>220&&q.low-(n.ry+n.y)>.2){q.down=false;noteOff(id)}
       }
+      if(!ear)look(q,h,f,s,n,key,id,t,dt,ease);
     });
-    const most=Math.max(0,...fired.map(a=>a.travel));
-    for(const a of fired)if(a.travel>=.7*most){a.q.down=true;a.q.yMax=a.y;a.q.key=a.key;noteOn(a.id,a.key.midi,.3+a.peak*.08)}
+  }
+  if(tap)matchTap(t);
+}
+// Ilmassa: sormenpää ylittää koskettimiston yläreunan -> sävel soi, kunnes sormi nousee takaisin.
+function air(q,o,id){
+  const was=q.last;q.last=o;
+  if(q.down){
+    if(o.y<-.04||o.y>1.35||o.x<-.05||o.x>1.05){q.down=false;noteOff(id);return}
+    // Liuku viereiselle koskettimelle vasta selvän ylityksen jälkeen
+    const k=q.key,m=.12*(k.u1-k.u0);
+    if(o.x<k.u0-m||o.x>k.u1+m){const nk=layout().find(x=>!x.black&&o.x>=x.u0&&o.x<x.u1);if(nk&&nk.midi!==k.midi){q.key=nk;noteOn(id,nk.midi,.6)}}
+    return;
+  }
+  if(o.y<-.04){q.armed=true;return}
+  if(q.armed&&o.y>0&&was){
+    q.armed=false;
+    const c=clamp(-was.y/((o.y-was.y)||1),0,1),key=keyAt(was.x+(o.x-was.x)*c,.02); // kohta, jossa viiva ylittyi
+    if(key){q.down=true;q.key=key;noteOn(id,key.midi,.45+Math.min(.5,(o.y-was.y)*1.2))}
+  }
+}
+// Paperilla: kuultu napautus annetaan sormelle, joka liikkui eniten alaspäin.
+function press(q,t,vel){
+  const key=keyAt(q.at.o.x,q.at.o.y);if(!key)return;
+  const n=q.log[q.log.length-1];
+  q.down=true;q.key=key;q.since=t;q.low=n.ry+n.y;noteOn(q.at.id,key.midi,vel);
+}
+function moved(q){
+  const n=q.log[q.log.length-1],r=k=>{let lo=Infinity,hi=-Infinity;for(const p of q.log){lo=Math.min(lo,p[k]);hi=Math.max(hi,p[k])}return[lo,hi]};
+  const fall=n.y-r('y')[0],[a,b]=r('rx'),[c,d]=r('ry');
+  return Math.max(0,fall)+.6*(n.ry-c)+.4*Math.hypot(b-a,d-c);
+}
+function matchTap(t){
+  if(!tap)return;
+  if(t-tap.t>220){tap=null;return}
+  const only=S.paperFingers==='index',c=[];
+  for(const s of slots)s.fingers.forEach((q,f)=>{
+    if((only&&f!==1)||!q.at||t-q.at.t>150||q.log.length<2||!keyAt(q.at.o.x,q.at.o.y))return;
+    c.push({q,m:moved(q)});
+  });
+  const top=Math.max(0,...c.map(a=>a.m));
+  // Kamera on ääntä jäljessä: jos liike ei vielä näy, odotetaan seuraavia kuvia
+  if(top<.07)return;
+  tap=null;
+  for(const a of c)if(a.m>=.75*top)press(a.q,t,.75);
+}
+// Varatapa ilman mikrofonia: sormi painuu alas suhteessa omaan äskeiseen asentoonsa.
+function look(q,h,f,s,n,key,id,t,dt,ease){
+  const c=cal?.[s.side][f],v=c?features(h,f).reduce((a,x,i)=>a+x*c.w[i],-c.b)/c.span:n.y+n.ry*.5;
+  q.s=q.s===null?v:q.s+.7*(v-q.s);
+  q.up=q.up===undefined?q.s:Math.min(q.s,q.up+(q.s-q.up)*Math.min(1,dt/.9));
+  const need=(c?.45:.2)*ease;
+  if(q.s-q.up<need*.35)q.armed=true;
+  if(q.armed&&!q.down&&q.s-q.up>need){
+    q.armed=false;const w=q.log[0];
+    if(c||Math.abs(n.x-w.x)<1.2*(q.s-q.up))press(q,t,.7);
   }
 }
 
 /* ---------- Kamera ja käsimalli ---------- */
 const MP='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';
 const video=$('cam'),over=$('over'),cx=over.getContext('2d');
-let model,running=0,stream,wake,fps=0;
+let lite=false,model,running=0,stream,wake,fps=0;
 const aspect=()=>video.videoWidth/video.videoHeight||4/3;
 const wait=t=>{$('wait').hidden=!t;$('waitText').textContent=t||''};
 async function loadModel(){
@@ -378,13 +455,14 @@ async function loadModel(){
 async function openCamera(){
   stream?.getTracks().forEach(t=>t.stop());
   if(!navigator.mediaDevices?.getUserMedia)throw new Error('nocam');
-  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:S.facing,width:{ideal:960},height:{ideal:720},frameRate:{ideal:60}}});
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:S.facing,width:{ideal:640},height:{ideal:480},frameRate:{ideal:60}}});
   video.srcObject=stream;await video.play();
 }
 async function start(m){
   audio();mode=m;cal=null;
   $('home').hidden=true;$('play').hidden=false;
   $('fingers').value=mode==='air'?S.airFingers:S.paperFingers;
+  $('blacks').checked=S[mode+'Blacks'];
   resetQuad();setStep(mode==='air'?'play':'corners');
   const run=++running;
   try{
@@ -406,7 +484,7 @@ async function start(m){
   }
   wait('');fit();setTimeout(warmUp,50);
   try{wake=await navigator.wakeLock?.request('screen')}catch{}
-  let last=-1,prev=performance.now();
+  let last=-1,prev=performance.now(),count=0;
   (async function loop(){
     if(run!==running)return;
     if(video.currentTime!==last&&video.readyState>=2&&!document.hidden){
@@ -414,13 +492,15 @@ async function start(m){
       try{await model.send({image:video})}catch(e){console.error(e)}
       const now=performance.now();fps+=.1*(1000/(now-prev)-fps);prev=now;
       if(run===running)draw();
+      if(++count===60&&fps<17&&!lite){lite=true;model.setOptions({modelComplexity:0})}
+      if(count%20===0)$('rate').textContent=`Tunnistus: ${Math.round(fps)} kuvaa sekunnissa`+(fps<15?'. Hidas laite, valaise kädet hyvin ja soita rauhallisesti.':'');
     }
     requestAnimationFrame(loop);
   })();
 }
 function stop(){
   running++;stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
-  allOff();slots.length=0;hands=[];teachBuf=null;teachRun++;wake?.release?.();wake=null;
+  closeEar();allOff();mode='paper';slots.length=0;hands=[];teachBuf=null;teachRun++;wake?.release?.();wake=null;
   $('play').hidden=true;$('home').hidden=false;
 }
 
@@ -434,7 +514,7 @@ function fit(){
 function resetQuad(){
   const P=(...a)=>a.map(([x,y])=>({x:x*aspect(),y}));
   borders=evenBorders();
-  quad=mode==='air'?P([.05,.5],[.95,.5],[.95,.9],[.05,.9]):
+  quad=mode==='air'?P([.05,.55],[.95,.55],[.95,.92],[.05,.92]):
     S.facing==='user'?P([.06,.92],[.94,.92],[.82,.6],[.18,.6]):P([.15,.42],[.85,.42],[.93,.85],[.07,.85]);
 }
 const FONT='"Atkinson Hyperlegible",sans-serif';
@@ -456,6 +536,8 @@ function draw(){
       cx.strokeText(NAMES[q.midi%12],p.x*k,p.y*k);cx.fillText(NAMES[q.midi%12],p.x*k,p.y*k);
     }
   }
+  if(mode==='air'){const a=quad[0],b=quad[1];cx.beginPath();cx.moveTo(a.x*k,a.y*k);cx.lineTo(b.x*k,b.y*k);
+    cx.lineWidth=k*.018;cx.strokeStyle='#17110f';cx.stroke();cx.lineWidth=k*.01;cx.strokeStyle='#ffd23c';cx.stroke()}
   for(const h of hands)for(const t of h.tips||[]){
     if(!t.use)continue;
     cx.beginPath();cx.arc(t.x*k,t.y*k,k*(t.q.down?.026:.015),0,7);
@@ -516,13 +598,14 @@ let teachRun=0;
 function setStep(s,note){
   step=s;allOff();
   for(const sl of slots)sl.fingers=FULL.map(newFinger);
-  $('s1').hidden=s!=='corners';$('s2').hidden=s!=='touch';$('s3').hidden=s!=='play';$('bar').hidden=true;
-  $('again').hidden=$('reteach').hidden=mode==='air';
-  if(s!=='play'){$('set').hidden=true;$('more').setAttribute('aria-expanded',false)}
+  $('s1').hidden=s!=='corners';$('s2').hidden=s!=='touch';$('s3').hidden=s!=='play';$('bar').hidden=!(s==='play'&&ear);
+  $('again').hidden=mode==='air';$('reteach').hidden=mode==='air'||!!ear;$('micRow').hidden=mode==='air';
+  if(s!=='play'){$('set').hidden=$('rate').hidden=true;$('more').setAttribute('aria-expanded',false)}
   $('title').textContent={corners:'Kohdista koskettimet',touch:'Opeta kosketus',play:'Soita!'}[s];
   $('msg').textContent=note||(s==='corners'?'Aseta kamera viistosti niin, että paperi ja kädet näkyvät kokonaan. Raahaa punaiset pallot piirroksesi kulmiin. Tarkista, että C on siinä päässä, jossa haluat matalat äänet.':
     s==='touch'?'Pidä ranteet pöydällä koko ajan. Ensin sormet nostetaan irti paperista, sitten ne lasketaan paperille. Kestää 8 sekuntia.':
-    mode==='air'?'Vie etusormi koskettimen päälle ja näpäytä alaspäin. Punaisista palloista siirrät koskettimia.':
+    mode==='air'?'Pidä sormenpää keltaisen viivan yläpuolella. Upota se viivan läpi koskettimeen, niin sävel soi. Nosta takaisin ylös ennen seuraavaa.':
+    ear?'Napauta paperia napakasti sormenpäällä. Keltainen palkki hypähtää täyteen, kun napautus kuuluu.':
     cal?'Nosta sormi ja napauta paperia.':'Napauta reippaasti alaspäin. Tarkkuus paranee, kun opetat kosketuksen.');
   if(video.videoWidth)fit();
 }
@@ -549,7 +632,18 @@ async function teach(){
 $('goPaper').onclick=()=>start('paper');
 $('goAir').onclick=()=>start('air');
 $('home2').onclick=$('waitBack').onclick=stop;
-$('next').onclick=()=>setStep('touch');
+$('next').onclick=async()=>{
+  if(!S.mic)return setStep('touch');
+  $('msg').textContent='Salli mikrofoni, niin kuulen napautukset pöydästä. Ääntä ei tallenneta.';
+  await listen();
+};
+async function listen(){
+  const run=running;
+  try{await openEar();if(run!==running)return closeEar();setStep('play')}
+  catch(e){console.error(e);closeEar();setStep('touch','Mikrofonia ei saatu käyttöön, joten opetan kosketuksen kameralle. Pidä ranteet pöydällä: ensin sormet ilmaan, sitten paperille.')}
+}
+$('mic').onchange=e=>{S.mic=e.target.checked;save();if(S.mic)listen();else{closeEar();setStep('touch')}};
+$('blacks').onchange=e=>{S[mode+'Blacks']=e.target.checked;save();allOff();draw()};
 $('skip').onclick=()=>{cal=null;setStep('play')};
 $('teach').onclick=$('reteach').onclick=teach;
 $('again').onclick=()=>setStep('corners');
@@ -562,13 +656,13 @@ $('swap').onclick=async()=>{S.facing=S.facing==='user'?'environment':'user';S.mi
 $('mirror').onclick=()=>{S.mirror=!S.mirror;save();cal=null;const A=aspect();
   quad=[1,0,3,2].map(i=>({x:A-quad[i].x,y:quad[i].y}));borders=borders.map(b=>1-b).reverse();
   setStep(mode==='air'?'play':'corners')};
-$('more').onclick=()=>{const s=$('set');s.hidden=!s.hidden;$('more').setAttribute('aria-expanded',!s.hidden);fit()};
-for(const id of ['sound','oct','sens'])$(id).onchange=e=>{S[id]=e.target.value;save();allOff();if(ac)warmUp();draw();drawDemo()};
+$('more').onclick=()=>{const s=$('set');s.hidden=!s.hidden;$('rate').hidden=s.hidden;$('more').setAttribute('aria-expanded',!s.hidden);fit()};
+for(const id of ['sound','oct','sens'])$(id).onchange=e=>{S[id]=e.target.value;save();allOff();ear?.port.postMessage(earK());if(ac)warmUp();draw();drawDemo()};
 $('pedal').onchange=e=>{S.pedal=e.target.checked;save();if(!S.pedal)for(const [k,v] of [...voices])if(!v.down)noteOff(k)};
 $('fingers').onchange=e=>{S[mode==='air'?'airFingers':'paperFingers']=e.target.value;save()};
 $('count').onchange=e=>{S.count=+e.target.value;save();drawDemo()};
 for(const id of ['count','sound','oct','sens'])$(id).value=S[id];
-$('pedal').checked=S.pedal;
+$('pedal').checked=S.pedal;$('mic').checked=S.mic;
 addEventListener('resize',()=>{if(!$('play').hidden)fit()});
 video.addEventListener('resize',()=>{if(!$('play').hidden){resetQuad();fit()}}); // myös puhelimen kääntö
 document.addEventListener('visibilitychange',()=>{if(document.hidden)allOff()});
@@ -605,7 +699,7 @@ $('print').onclick=()=>{drawDemo();print()};
 const ro=new ResizeObserver(drawDemo);ro.observe($('demo'));
 
 // Testausta varten
-window.paperipiano={S,onHands,learn,features,snapLines,get voices(){return voices},get quad(){return quad},set quad(q){quad=q},get borders(){return borders},get hands(){return hands},get fps(){return fps},get cal(){return cal},set cal(c){cal=c},setStep};
+window.paperipiano={S,onHands,learn,features,snapLines,get voices(){return voices},get quad(){return quad},set quad(q){quad=q},get borders(){return borders},get hands(){return hands},get fps(){return fps},get cal(){return cal},set cal(c){cal=c},setStep,get ear(){return ear}};
 }
 </script>
 </body>

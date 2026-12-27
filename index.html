@@ -41,34 +41,52 @@ select{background:var(--deep)}
 #stage canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none}
 #wait{position:absolute;inset:0;display:grid;place-content:center;gap:12px;text-align:center;padding:24px;background:var(--ink);justify-items:center}
 #wait p{max-width:32em}
-#panel{background:var(--felt);padding:14px 16px max(14px,env(safe-area-inset-bottom));display:grid;gap:10px;align-content:start;grid-auto-rows:max-content;max-height:56vh;overflow:auto}
+#panel{background:var(--felt);padding:14px 16px max(14px,env(safe-area-inset-bottom));display:grid;gap:12px;align-content:start;grid-auto-rows:max-content;max-height:56vh;overflow:auto}
+#head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 #panel h2{font-size:23px}
-#panel .row{display:flex;flex-wrap:wrap;gap:8px}
-#panel .row button{flex:1 1 auto;padding:8px 12px}
-#msg{min-height:1.5em}
-#bar{height:14px;border-radius:7px;background:var(--deep);overflow:hidden}
+#panel .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#panel .row button{padding:6px 8px;font-size:16px;line-height:1.2}
+#panel .row .main{grid-column:1/-1;min-height:54px;font-size:18px}
+#panel .main~button:last-child:nth-child(even){grid-column:1/-1}
+#rate{font-size:15px}
+/* Soittaessa kuva saa koko ruudun, napit ovat kulmissa */
+.mini #panel{display:none}
+#play.mini{grid-template:minmax(0,1fr)/minmax(0,1fr)}
+#play:not(.mini) #open,#play:not(.mini) #cap{display:none}
+.hud{position:absolute;top:max(10px,env(safe-area-inset-top));background:#17110fd9;padding:6px 14px}
+#home2{left:max(10px,env(safe-area-inset-left))}#open{right:max(10px,env(safe-area-inset-right))}
+#bar{position:absolute;left:0;right:0;bottom:0;height:10px;background:#17110fd9}
 #bar i{display:block;height:100%;width:0;background:var(--hit)}
+#cap,#turn{position:absolute;top:10px;left:50%;translate:-50% 0;width:max-content;max-width:min(calc(100% - 290px),40em);margin:0;padding:8px 14px;border-radius:12px;background:#17110fd9;pointer-events:none;text-align:center;line-height:1.3}
+#turn{display:none;top:auto;bottom:16px;max-width:94%;background:var(--hit);color:var(--ink);font-weight:700}
+@media (orientation:portrait){#cap{top:70px;max-width:94%}}
+@media (orientation:portrait) and (pointer:coarse){#turn{display:block}}
+#set{display:grid;gap:4px}
+#set h3{margin:10px 0 2px;font:700 19px/1.2 Grandstander,"Trebuchet MS",sans-serif}#set h3:first-child{margin-top:0}
+#set label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:48px}
+#set select,#set input[type=range]{flex:0 1 55%}
+#set input[type=range]{height:48px;accent-color:var(--hit)}
+#set input[type=checkbox]{flex:none;width:28px;height:28px;margin:0;accent-color:var(--hit)}
 #who{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
 #who button{padding:4px 0;font-size:20px;color:var(--ink);border-color:var(--key)}
 #who button[aria-pressed=false]{background:transparent!important;color:var(--key);opacity:.6;text-decoration:line-through}
-#set{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-#set label{display:grid;gap:3px;align-content:end;font-size:15px}
-#set input[type=range]{width:100%;height:48px;accent-color:var(--hit)}
-#set input[type=checkbox]{width:28px;height:28px;margin:10px 0;accent-color:var(--hit)}
 @media (min-width:820px),(orientation:landscape){
- #play{grid-template:minmax(0,1fr)/minmax(0,1fr) clamp(260px,30vw,360px)}
- #panel{max-height:100vh;padding-top:20px}
+ #play{grid-template:minmax(0,1fr)/minmax(0,1fr) clamp(250px,31vw,360px)}
+ #panel{max-height:100vh;padding-right:max(16px,env(safe-area-inset-right))}
+ .sheet-open{grid-template-columns:minmax(0,1fr) clamp(310px,42vw,400px)!important}
 }
-#cap,#turn{position:absolute;top:10px;left:50%;translate:-50% 0;width:max-content;max-width:min(94%,46em);margin:0;padding:8px 14px;border-radius:12px;background:#17110fd9;pointer-events:none;text-align:center}
-#turn{display:none;top:auto;bottom:10px;background:var(--hit);color:var(--ink);font-weight:700}
-@media (orientation:portrait) and (pointer:coarse){#turn{display:block}}
-#play:not(.mini) #cap{display:none}
-.mini #title,.mini #msg,.mini #again,.mini #reteach,.mini #panel>.row:last-child button:not(#home2){display:none}
-@media (min-width:820px),(orientation:landscape){
- #play.mini{grid-template-columns:minmax(0,1fr) auto}
- .mini #panel{width:calc(116px + env(safe-area-inset-right));padding:10px calc(8px + env(safe-area-inset-right)) 10px 8px;gap:8px}
- .mini #who{grid-template-columns:1fr}.mini #who button{min-height:44px}
- .mini #panel .row button{padding:6px 4px;font-size:15px}
+.sheet-open #head{position:sticky;top:-14px;z-index:1;margin:-14px -16px 0;padding:12px 16px;background:var(--deep)}
+.sheet-open #msg{display:none}
+#play:not(.sheet-open) #more{display:none}
+/* Vaakapuhelin: aloitussivu yhteen näkymään */
+@media (orientation:landscape) and (max-height:520px){
+ #home{gap:14px;padding-top:max(14px,env(safe-area-inset-top))}
+ #home .top{grid-template-columns:1fr 1fr;gap:10px 28px;align-items:center;padding-inline:max(20px,env(safe-area-inset-left)) max(20px,env(safe-area-inset-right))}
+ #home h1{font-size:46px;align-self:end}#home .top>p{grid-column:1;font-size:16px;line-height:1.35;align-self:start}
+ .go{grid-column:2;grid-row:1/4;display:grid}.go button{max-width:none;padding:10px 16px}
+ .sheet{grid-column:1}.sheet label{font-size:16px}#home{height:100%;min-height:330px}#home .top{margin-block:0}#demo{flex:1;height:0;min-height:110px}
+ #panel{gap:8px;padding-top:10px}#panel h2{font-size:20px}#msg{font-size:15px;line-height:1.35}#panel .row button{min-height:44px;font-size:15px}#panel .row .main{min-height:48px;font-size:17px}
+ .sheet-open #head{top:-10px;margin-top:-10px}
 }
 #paper{display:none}
 @media print{
@@ -87,11 +105,11 @@ select{background:var(--deep)}
   <h1>Paperipiano</h1>
   <p>Kamera seuraa sormiasi. Piirrä koskettimet paperille tai soita ruudulla näkyviä koskettimia ilmassa.</p>
   <div class="go">
-   <button class="main" id="goPaper">Soita paperilla<small>Kamera katsoo paperia, sormet koskettavat pöytää</small></button>
+   <button class="main" id="goPaper">Soita paperilla<small>Kamera katsoo paperia pöydällä</small></button>
    <button class="main" id="goAir">Soita ilmassa<small>Paperia ei tarvita, joka sormella on oma kosketin</small></button>
   </div>
   <div class="sheet">
-   <label for="count">Valkoisia koskettimia</label>
+   <label for="count">Koskettimia</label>
    <select id="count"><option>5</option><option>8</option><option selected>10</option><option>14</option></select>
    <button id="print">Tulosta pohja</button>
   </div>
@@ -104,41 +122,44 @@ select{background:var(--deep)}
   <div id="stage"><video id="cam" playsinline muted autoplay></video><canvas id="over"></canvas></div>
   <p id="cap" role="status" hidden></p>
   <p id="turn">Käännä puhelin vaakaan, niin kuva on leveämpi.</p>
+  <div id="bar" hidden><i></i></div>
+  <button class="hud" id="home2">Lopeta</button><button class="hud" id="open">Asetukset</button>
   <div id="wait"><p id="waitText"></p><button id="waitBack">Takaisin</button></div>
  </div>
  <div id="panel">
-  <h2 id="title"></h2>
+  <div id="head"><h2 id="title"></h2><button class="main" id="more">Valmis</button></div>
   <p id="msg"></p>
-  <div id="bar" hidden><i></i></div>
-  <div id="who" role="group" aria-label="Soittavat sormet"></div>
   <div class="row" id="s1">
+   <button class="main" id="next">Kulmat kohdallaan</button>
    <button id="snap">Hae viivat</button>
-   <button id="flipV">Käännä ylösalaisin</button>
-   <button id="flipH">Vaihda matala pää</button>
-   <button class="main" id="next">Kulmat ovat kohdallaan</button>
+   <button id="flipV">Ylösalaisin</button>
+   <button id="flipH">Vaihda suunta</button>
   </div>
   <div class="row" id="s2">
+   <button class="main" id="teach">Aloita opetus</button>
    <button id="skip">Ohita</button>
-   <button class="main" id="teach">Opeta kosketus</button>
+  </div>
+  <div id="set" hidden>
+   <h3>Sormet</h3>
+   <div id="who" role="group" aria-label="Soittavat sormet"></div>
+   <label>Herkkyys<input id="sens" type="range" min="0" max="100" value="50"></label>
+   <h3>Ääni</h3>
+   <label>Soitin<select id="sound"><option value="piano">Piano</option><option value="ep">Sähköpiano</option><option value="organ">Urut</option><option value="box">Soittorasia</option></select></label>
+   <label>Matalin C<select id="oct"><option value="36">C2, basso</option><option value="48">C3, matala</option><option value="60">C4, keski-C</option><option value="72">C5, korkea</option></select></label>
+   <label>Pedaali pohjassa<input id="pedal" type="checkbox"></label>
+   <h3>Koskettimet</h3>
+   <label class="airOnly">Laajuus<select id="keys"><option value="8">1 oktaavi</option><option value="15">2 oktaavia</option><option value="22">3 oktaavia</option></select></label>
+   <label>Mustat koskettimet<input id="blacks" type="checkbox"></label>
+   <label class="airOnly">Viiva<select id="line"><option value="own">Joka sormella</option><option value="fixed">Yhteinen</option></select></label>
+   <label class="airOnly">Oma kosketin joka sormelle<input id="spread" type="checkbox"></label>
+   <label id="micRow">Kuuntele napautuksia<input id="mic" type="checkbox"></label>
   </div>
   <div class="row" id="s3">
    <button id="again">Kohdista uudelleen</button>
    <button id="reteach">Opeta kosketus</button>
-   <button id="more" aria-expanded="false">Asetukset</button>
   </div>
-  <div id="set" hidden>
-   <label>Ääni<select id="sound"><option value="piano">Piano</option><option value="ep">Sähköpiano</option><option value="organ">Urut</option><option value="box">Soittorasia</option></select></label>
-   <label>Matalin C<select id="oct"><option value="36">C2, basso</option><option value="48">C3, matala</option><option value="60">C4, keski-C</option><option value="72">C5, korkea</option></select></label>
-   <label class="airOnly">Koskettimet<select id="keys"><option value="8">1 oktaavi</option><option value="15">2 oktaavia</option><option value="22">3 oktaavia</option></select></label>
-   <label class="airOnly">Viiva<select id="line"><option value="own">Joka sormella oma</option><option value="fixed">Yksi yhteinen</option></select></label>
-   <label class="airOnly">Oma kosketin joka sormelle<input id="spread" type="checkbox"></label>
-   <label>Herkkyys<input id="sens" type="range" min="0" max="100" value="50"></label>
-   <label>Mustat koskettimet<input id="blacks" type="checkbox"></label>
-   <label id="micRow">Kuuntele napautuksia<input id="mic" type="checkbox"></label>
-   <label>Pedaali pohjassa<input id="pedal" type="checkbox"></label>
-  </div>
+  <div class="row"><button id="swap">Vaihda kamera</button><button id="mirror">Peilaa kuva</button></div>
   <p id="rate" hidden></p>
-  <div class="row"><button id="swap">Vaihda kamera</button><button id="mirror">Peilaa kuva</button><button id="home2">Lopeta</button></div>
  </div>
 </section>
 
@@ -623,7 +644,7 @@ function draw(){
     cx.lineWidth=k*(t.q.down?.009:.005);cx.strokeStyle=t.q.down?'#fffdf6':'#17110f';cx.stroke();
     cx.font=`700 ${R*1.35}px ${FONT}`;cx.textAlign='center';cx.textBaseline='middle';cx.fillStyle='#17110f';cx.fillText(t.f+1,x,y+R*.08);
   }
-  if(step==='corners'||mode==='air')quad.forEach((p,i)=>{
+  if(movable())quad.forEach((p,i)=>{
     cx.beginPath();cx.arc(p.x*k,p.y*k,k*.028,0,7);cx.fillStyle='#a5142e';cx.fill();
     cx.lineWidth=k*.007;cx.strokeStyle='#fffdf6';cx.stroke();
   });
@@ -631,10 +652,12 @@ function draw(){
 
 /* ---------- Kulmien raahaus ja sormella soittaminen ruudulta ---------- */
 const drags=new Map();
+// Kulmapallot näkyvät vain kohdistettaessa ja asetusten ollessa auki
+const movable=()=>step==='corners'||(mode==='air'&&!$('set').hidden);
 const at=e=>{const r=over.getBoundingClientRect();return{x:(e.clientX-r.left)/r.height,y:(e.clientY-r.top)/r.height}};
 over.addEventListener('pointerdown',e=>{
   audio();const p=at(e);let best=-1,bd=.09;
-  if(step==='corners'||mode==='air')quad.forEach((q,i)=>{const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;best=i}});
+  if(movable())quad.forEach((q,i)=>{const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;best=i}});
   over.setPointerCapture(e.pointerId);
   if(best>=0)drags.set(e.pointerId,{i:best,dx:quad[best].x-p.x,dy:quad[best].y-p.y});
   else{const o=apply(invert(homography(quad)),p.x,p.y),key=keyAt(o.x,o.y);if(key)noteOn('p'+e.pointerId,key.midi);draw()}
@@ -678,21 +701,21 @@ let teachRun=0;
 function setStep(s,note){
   step=s;allOff();
   for(const sl of slots)sl.fingers=FULL.map(newFinger);
-  $('s1').hidden=s!=='corners';$('s2').hidden=s!=='touch';$('s3').hidden=$('who').hidden=s!=='play';$('bar').hidden=!(s==='play'&&ear);
-  $('again').hidden=mode==='air';$('reteach').hidden=mode==='air'||!!ear;$('micRow').hidden=mode==='air';
-  if(s!=='play'){$('set').hidden=$('rate').hidden=true;$('more').setAttribute('aria-expanded',false)}
-  $('title').textContent={corners:'Kohdista koskettimet',touch:'Opeta kosketus',play:'Soita!'}[s];
-  $('msg').textContent=note||(s==='corners'?'Aseta kamera viistosti niin, että paperi ja kädet näkyvät kokonaan. Raahaa punaiset pallot piirroksesi kulmiin. Tarkista, että C on siinä päässä, jossa haluat matalat äänet.':
-    s==='touch'?'Pidä ranteet pöydällä koko ajan. Ensin sormet nostetaan irti paperista, sitten ne lasketaan paperille. Kestää 8 sekuntia.':
-    mode==='air'?(S.line==='own'?'Pidä kättä kuin pianon päällä. Numero näyttää sormesi koskettimen. Paina sormi oman viivansa läpi, niin sävel soi. Siirrä kättä sivulle, niin koskettimet vaihtuvat.':
-      'Paina sormi keltaisen viivan läpi, niin sävel soi. Nosta takaisin ylös ennen seuraavaa.'):
-    ear?'Napauta paperia napakasti sormenpäällä. Keltainen palkki hypähtää täyteen, kun napautus kuuluu.':
-    cal?'Nosta sormi ja napauta paperia.':'Napauta reippaasti alaspäin. Tarkkuus paranee, kun opetat kosketuksen.');
-  mini();$('cap').textContent=$('msg').textContent;$('cap').hidden=s!=='play';clearTimeout(capTimer);capTimer=setTimeout(()=>$('cap').hidden=true,12000);
+  $('s1').hidden=s!=='corners';$('s2').hidden=s!=='touch';$('s3').hidden=s!=='play';$('bar').hidden=!(s==='play'&&ear);
+  $('again').hidden=mode==='air';$('reteach').hidden=mode==='air'||!!ear;$('s3').hidden||=mode==='air';$('micRow').hidden=mode==='air';
+  if(s!=='play'){$('set').hidden=$('rate').hidden=true}
+  $('title').textContent={corners:'Kohdista koskettimet',touch:'Opeta kosketus',play:'Asetukset'}[s];
+  $('msg').textContent=note||(s==='corners'?'Raahaa pallot piirroksesi kulmiin. Paperin ja käsien pitää näkyä kokonaan.':
+    s==='touch'?'Pidä ranteet pöydällä. Ensin sormet ilmaan, sitten paperille. Kestää 8 sekuntia.':
+    mode==='air'?(S.line==='own'?'Paina sormi oman viivansa läpi. Siirrä kättä sivulle, niin koskettimet vaihtuvat.':
+      'Paina sormi keltaisen viivan läpi ja nosta takaisin ylös.'):
+    ear?'Napauta paperia napakasti. Alareunan palkki täyttyy, kun napautus kuuluu.':
+    cal?'Nosta sormi ja napauta paperia.':'Napauta reippaasti alaspäin.');
+  mini();$('cap').textContent=$('msg').textContent;$('cap').hidden=s!=='play';clearTimeout(capTimer);capTimer=setTimeout(()=>$('cap').hidden=true,8000);
   if(video.videoWidth)fit();
 }
 let capTimer;
-const mini=()=>$('play').classList.toggle('mini',step==='play'&&$('set').hidden);
+const mini=()=>{const p=step==='play',o=!$('set').hidden;$('play').classList.toggle('mini',p&&!o);$('play').classList.toggle('sheet-open',p&&o)};
 async function phase(text,run){
   $('title').textContent=text;$('msg').textContent='Valmistaudu…';$('bar').firstChild.style.width=0;
   await sleep(1500);if(run!==teachRun)return;
@@ -740,7 +763,7 @@ $('swap').onclick=async()=>{S.facing=S.facing==='user'?'environment':'user';S.mi
 $('mirror').onclick=()=>{S.mirror=!S.mirror;save();cal=null;const A=aspect();
   quad=[1,0,3,2].map(i=>({x:A-quad[i].x,y:quad[i].y}));borders=borders.map(b=>1-b).reverse();
   setStep(mode==='air'?'play':'corners')};
-$('more').onclick=()=>{const s=$('set');s.hidden=!s.hidden;$('rate').hidden=s.hidden;$('more').setAttribute('aria-expanded',!s.hidden);mini();fit()};
+$('open').onclick=$('more').onclick=()=>{const s=$('set');s.hidden=!s.hidden;$('rate').hidden=s.hidden;mini();$('panel').scrollTop=0;fit();$(s.hidden?'open':'more').focus({preventScroll:true})};
 for(const id of ['sound','sens'])$(id).onchange=e=>{S[id]=e.target.value;save();allOff();ear?.port.postMessage(earK());if(ac)warmUp();draw();drawDemo()};
 $('pedal').onchange=e=>{S.pedal=e.target.checked;save();if(!S.pedal)for(const [k,v] of [...voices])if(!v.down)noteOff(k)};
 function drawWho(){

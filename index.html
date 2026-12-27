@@ -145,10 +145,9 @@ select{background:var(--deep)}
    <label>Herkkyys<input id="sens" type="range" min="0" max="100" value="50"></label>
    <h3>Ääni</h3>
    <label>Soitin<select id="sound"><option value="piano">Piano</option><option value="ep">Sähköpiano</option><option value="organ">Urut</option><option value="box">Soittorasia</option></select></label>
-   <label>Matalin C<select id="oct"><option value="36">C2, basso</option><option value="48">C3, matala</option><option value="60">C4, keski-C</option><option value="72">C5, korkea</option></select></label>
+   <label class="paperOnly">Matalin C<select id="oct"><option value="36">C2, basso</option><option value="48">C3, matala</option><option value="60">C4, keski-C</option><option value="72">C5, korkea</option></select></label>
    <label>Pedaali pohjassa<input id="pedal" type="checkbox"></label>
    <h3>Koskettimet</h3>
-   <label class="airOnly">Laajuus<select id="keys"><option value="8">1 oktaavi</option><option value="15">2 oktaavia</option><option value="22">3 oktaavia</option></select></label>
    <label>Mustat koskettimet<input id="blacks" type="checkbox"></label>
    <label class="airOnly">Viiva<select id="line"><option value="own">Joka sormella</option><option value="fixed">Yhteinen</option></select></label>
    <label class="airOnly">Oma kosketin joka sormelle<input id="spread" type="checkbox"></label>
@@ -176,10 +175,10 @@ const COLOR=['#ff7a6b','#ffd23c','#57d98a','#5cbcff','#d99bff']; // sormet 1-5 k
 const TIP=[4,8,12,16,20], BASE=[2,5,9,13,17];
 
 /* ---------- Asetukset ---------- */
-const S={paperCount:10,airCount:22,paperOct:60,airOct:48,sound:'piano',sens:50,pedal:false,facing:'user',mirror:true,paperOn:[1,1,1,1,1],airOn:[1,1,1,1,1],line:'own',spread:true,paperBlacks:true,airBlacks:false,mic:true};
+const S={paperCount:10,paperOct:60,sharpY:.4,sound:'piano',sens:50,pedal:false,facing:'user',mirror:true,paperOn:[1,1,1,1,1],airOn:[1,1,1,1,1],line:'own',spread:true,paperBlacks:true,airBlacks:false,mic:true};
 try{Object.assign(S,JSON.parse(localStorage.getItem('paperipiano')||'{}'))}catch{}
 const save=()=>{try{localStorage.setItem('paperipiano',JSON.stringify(S))}catch{}};
-const cnt=()=>+S[mode+'Count'];
+const cnt=()=>mode==='air'?15:+S.paperCount; // ilmassa aina kaksi oktaavia, C3-C5
 let mode='paper', step='corners', quad=[], borders=[], cal=null;
 
 /* ---------- Ääni ---------- */
@@ -290,7 +289,7 @@ const allOff=()=>{for(const k of [...voices.keys()])noteOff(k,true)};
 const isOn=m=>{for(const v of voices.values())if(v.midi===m&&v.down)return true;return false};
 
 /* ---------- Koskettimet yksikköneliössä: u = matalasta korkeaan, v = takaa eteen ---------- */
-const whiteMidi=i=>+S[mode+'Oct']+12*Math.floor(i/7)+WHITE[i%7];
+const whiteMidi=i=>(mode==='air'?48:+S.paperOct)+12*Math.floor(i/7)+WHITE[i%7];
 const evenBorders=()=>Array.from({length:cnt()+1},(_,i)=>i/cnt());
 function layout(){
   const n=cnt(),b=borders.length===n+1?borders:evenBorders(),ws=[],bs=[];
@@ -449,10 +448,14 @@ function airHand(h,s,inv,t,dt,ease){
   h.tips.forEach((p,f)=>{
     const q=p.q;p.use=p.use&&q.ext>.98||q.down;
     if(!q.down){
-      if(spread)q.hover=whites[s.anchor+s.dir*(f-1)]||null;
-      else{
-        const k=q.hover,m=k?.2*(k.u1-k.u0):0,v=clamp(p.o.y,0,1);
-        if(!k||p.o.x<k.u0-m||p.o.x>k.u1+m||k.black!==keyAt(p.o.x,v)?.black)q.hover=keyAt(p.o.x,v);
+      // Mustat: sormi nousee ♯-viivan yläpuolelle. Kesken painalluksen kosketin ei enää vaihdu.
+      if(!((q.was||0)>.35*need&&q.hover)){
+        const y=q.base??p.y;q.sharp=S.airBlacks&&y<S.sharpY+(q.sharp?.05:0);
+        if(spread){const k=whites[s.anchor+s.dir*(f-1)];q.hover=k?q.sharp&&blackOf(k)||k:null}
+        else{
+          const k=q.hover,m=k?.2*(k.u1-k.u0):0;
+          if(!k||p.o.x<k.u0-m||p.o.x>k.u1+m||!!k.black!==q.sharp)q.hover=keyAt(p.o.x,q.sharp?0:.9);
+        }
       }
     }
     q.dip=(p.y-(q.base??p.y))/h.size-common;
@@ -460,7 +463,7 @@ function airHand(h,s,inv,t,dt,ease){
   const most=Math.max(...h.tips.map(p=>p.use&&!p.q.down?p.q.dip:0));
   for(const p of h.tips){
     const q=p.q;q.age=(q.age||0)+dt;
-    if(S.line==='fixed'){line(q,p,h.size);continue}
+    if(S.line==='fixed'){line(q,p,h.size);if(!q.down)q.base=rest(q.base,p.y,dt);q.was=0;continue}
     if(q.down){
       q.low=Math.max(q.low,p.y);
       if((q.low-p.y)/h.size>Math.max(.07,.5*need)){q.down=false;noteOff(p.id);q.base=p.y}
@@ -472,6 +475,8 @@ function airHand(h,s,inv,t,dt,ease){
     p.line=q.base+(need+common)*h.size;
   }
 }
+// Valkoisen viereinen musta: ylennys, tai alennus kun ylennystä ei ole (E ja H)
+const blackOf=k=>{const b=layout().filter(x=>x.black);return b.find(x=>x.midi===k.midi+1)||b.find(x=>x.midi===k.midi-1)};
 // Yksi yhteinen viiva: sävel soi, kun sormenpää on viivan alapuolella.
 function line(q,p,size){
   if(q.down){if(p.o.y<-.04||p.o.y>2){q.down=false;noteOff(p.id)}return}
@@ -552,7 +557,7 @@ async function landscape(){
 async function start(m){
   audio();landscape();mode=m;cal=null;
   $('home').hidden=true;$('play').hidden=false;
-  $('oct').value=S[mode+'Oct'];drawWho();for(const e of document.querySelectorAll('.airOnly'))e.hidden=mode!=='air';
+  drawWho();for(const m of ['air','paper'])for(const e of document.querySelectorAll(`.${m}Only`))e.hidden=mode!==m;
   $('blacks').checked=S[mode+'Blacks'];
   resetQuad();setStep(mode==='air'?'play':'corners');
   const run=++running;
@@ -606,7 +611,7 @@ function fit(){
 function resetQuad(){
   const P=(...a)=>a.map(([x,y])=>({x:x*aspect(),y}));
   borders=evenBorders();
-  quad=mode==='air'?S.line==='own'?P([.04,.72],[.96,.72],[.96,.96],[.04,.96]):P([.05,.55],[.95,.55],[.95,.92],[.05,.92]):
+  quad=mode==='air'?S.line==='own'?P([.04,.68],[.96,.68],[.96,.96],[.04,.96]):P([.05,.55],[.95,.55],[.95,.92],[.05,.92]):
     S.facing==='user'?P([.06,.92],[.94,.92],[.82,.6],[.18,.6]):P([.15,.42],[.85,.42],[.93,.85],[.07,.85]);
 }
 const FONT='"Atkinson Hyperlegible",sans-serif';
@@ -624,13 +629,25 @@ function draw(){
     cx.strokeStyle='#17110f';cx.lineWidth=k*.009;cx.stroke();
     cx.strokeStyle=q.black?'#17110f':'#fffdf6';cx.lineWidth=k*.004;cx.stroke();
     if(!q.black){
-      const p=apply(H,(q.u0+q.u1)/2,.82);
+      const p=apply(H,(q.u0+q.u1)/2,.84),name=NAMES[q.midi%12]+(mode==='air'&&q.midi%12===0?q.midi/12-1:'');
       cx.font=`700 ${Math.min(k*.036,over.width/cnt()*.5)}px ${FONT}`;cx.textAlign='center';cx.textBaseline='middle';
       cx.lineWidth=k*.01;cx.strokeStyle='#17110f';cx.fillStyle='#fffdf6';
-      cx.strokeText(NAMES[q.midi%12],p.x*k,p.y*k);cx.fillText(NAMES[q.midi%12],p.x*k,p.y*k);
-      const who=by||near;
-      if(who&&mode==='air'){const c=apply(H,(q.u0+q.u1)/2,.32);cx.font=`700 ${Math.min(k*.062,over.width/cnt()*.75)}px ${FONT}`;cx.strokeText(who.f+1,c.x*k,c.y*k);cx.fillText(who.f+1,c.x*k,c.y*k)}
+      cx.strokeText(name,p.x*k,p.y*k);cx.fillText(name,p.x*k,p.y*k);
     }
+    const who=by||near;
+    if(who&&mode==='air'){
+      const c=apply(H,(q.u0+q.u1)/2,q.black||!S.airBlacks?.32:.67),z=Math.min(k*.062,over.width/cnt()*(S.airBlacks?.5:.75));
+      cx.font=`700 ${z}px ${FONT}`;cx.textAlign='center';cx.textBaseline='middle';cx.lineWidth=k*.01;cx.strokeStyle='#17110f';cx.fillStyle='#fffdf6';
+      cx.strokeText(who.f+1,c.x*k,c.y*k);cx.fillText(who.f+1,c.x*k,c.y*k);
+    }
+  }
+  if(sharpLine()){ // tämän yläpuolella sormet soittavat mustia
+    const y=S.sharpY*k,W=over.width;
+    cx.setLineDash([k*.03,k*.02]);cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);
+    cx.lineWidth=k*.012;cx.strokeStyle='#17110f';cx.stroke();cx.lineWidth=k*.006;cx.strokeStyle='#fffdf6';cx.stroke();cx.setLineDash([]);
+    cx.font=`700 ${k*.045}px ${FONT}`;cx.textAlign='left';cx.textBaseline='bottom';cx.lineWidth=k*.012;cx.strokeStyle='#17110f';cx.fillStyle='#fffdf6';
+    cx.strokeText('♯ mustat',k*.03,y-k*.012);cx.fillText('♯ mustat',k*.03,y-k*.012);
+    if(movable()){cx.beginPath();cx.arc(W/2,y,k*.028,0,7);cx.fillStyle='#a5142e';cx.fill();cx.lineWidth=k*.007;cx.strokeStyle='#fffdf6';cx.stroke()}
   }
   if(mode==='air'&&S.line==='fixed'){const a=quad[0],b=quad[1];cx.beginPath();cx.moveTo(a.x*k,a.y*k);cx.lineTo(b.x*k,b.y*k);
     cx.lineWidth=k*.018;cx.strokeStyle='#17110f';cx.stroke();cx.lineWidth=k*.01;cx.strokeStyle='#ffd23c';cx.stroke()}
@@ -654,24 +671,27 @@ function draw(){
 const drags=new Map();
 // Kulmapallot näkyvät vain kohdistettaessa ja asetusten ollessa auki
 const movable=()=>step==='corners'||(mode==='air'&&!$('set').hidden);
+const sharpLine=()=>mode==='air'&&step==='play'&&S.airBlacks;
 const at=e=>{const r=over.getBoundingClientRect();return{x:(e.clientX-r.left)/r.height,y:(e.clientY-r.top)/r.height}};
 over.addEventListener('pointerdown',e=>{
   audio();const p=at(e);let best=-1,bd=.09;
   if(movable())quad.forEach((q,i)=>{const d=Math.hypot(q.x-p.x,q.y-p.y);if(d<bd){bd=d;best=i}});
   over.setPointerCapture(e.pointerId);
+  if(best<0&&movable()&&sharpLine()&&Math.abs(p.y-S.sharpY)<.06){drags.set(e.pointerId,{sharp:p.y-S.sharpY});return}
   if(best>=0)drags.set(e.pointerId,{i:best,dx:quad[best].x-p.x,dy:quad[best].y-p.y});
   else{const o=apply(invert(homography(quad)),p.x,p.y),key=keyAt(o.x,o.y);if(key)noteOn('p'+e.pointerId,key.midi);draw()}
 });
 over.addEventListener('pointermove',e=>{
   const d=drags.get(e.pointerId);if(!d)return;
   const p=at(e),old=quad[d.i];
+  if(d.sharp!==undefined){S.sharpY=clamp(p.y-d.sharp,.12,.62);draw();return}
   quad[d.i]={x:clamp(p.x+d.dx,0,aspect()),y:clamp(p.y+d.dy,0,1)};
   // Nelikulmion pitää pysyä kuperana, muuten koskettimet menevät ristiin
   const s=quad.map((a,i)=>{const b=quad[(i+1)%4],c=quad[(i+2)%4];return Math.sign((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x))});
   if(s.some(x=>x!==s[0]||!x))quad[d.i]=old;
   draw();
 });
-for(const n of ['pointerup','pointercancel'])over.addEventListener(n,e=>{drags.delete(e.pointerId);noteOff('p'+e.pointerId);draw()});
+for(const n of ['pointerup','pointercancel'])over.addEventListener(n,e=>{if(drags.get(e.pointerId)?.sharp!==undefined)save();drags.delete(e.pointerId);noteOff('p'+e.pointerId);draw()});
 
 /* ---------- Piirrettyjen viivojen haku ---------- */
 function snapLines(){
@@ -707,7 +727,7 @@ function setStep(s,note){
   $('title').textContent={corners:'Kohdista koskettimet',touch:'Opeta kosketus',play:'Asetukset'}[s];
   $('msg').textContent=note||(s==='corners'?'Raahaa pallot piirroksesi kulmiin. Paperin ja käsien pitää näkyä kokonaan.':
     s==='touch'?'Pidä ranteet pöydällä. Ensin sormet ilmaan, sitten paperille. Kestää 8 sekuntia.':
-    mode==='air'?(S.line==='own'?'Paina sormi oman viivansa läpi. Siirrä kättä sivulle, niin koskettimet vaihtuvat.':
+    mode==='air'?(S.line==='own'?(S.airBlacks?'Kun sormi nousee ♯-viivan yläpuolelle, se soittaa mustaa. Viivaa voi siirtää asetusten ollessa auki.':'Paina sormi oman viivansa läpi. Siirrä kättä sivulle, niin koskettimet vaihtuvat.'):
       'Paina sormi keltaisen viivan läpi ja nosta takaisin ylös.'):
     ear?'Napauta paperia napakasti. Alareunan palkki täyttyy, kun napautus kuuluu.':
     cal?'Nosta sormi ja napauta paperia.':'Napauta reippaasti alaspäin.');
@@ -750,7 +770,7 @@ async function listen(){
   catch(e){console.error(e);closeEar();setStep('touch','Mikrofonia ei saatu käyttöön, joten opetan kosketuksen kameralle. Pidä ranteet pöydällä: ensin sormet ilmaan, sitten paperille.')}
 }
 $('mic').onchange=e=>{S.mic=e.target.checked;save();if(S.mic)listen();else{closeEar();setStep('touch')}};
-$('blacks').onchange=e=>{S[mode+'Blacks']=e.target.checked;save();allOff();draw()};
+$('blacks').onchange=e=>{S[mode+'Blacks']=e.target.checked;save();if(mode==='air')setStep('play');else{allOff();draw()}warmUp()};
 $('skip').onclick=()=>{cal=null;setStep('play')};
 $('teach').onclick=$('reteach').onclick=teach;
 $('again').onclick=()=>setStep('corners');
@@ -774,9 +794,8 @@ $('line').value=S.line;$('spread').checked=S.spread;
 $('line').onchange=e=>{S.line=e.target.value;save();resetQuad();setStep('play')};
 $('spread').onchange=e=>{S.spread=e.target.checked;save();setStep('play')};
 $('count').onchange=e=>{S.paperCount=+e.target.value;save();drawDemo()};
-$('keys').onchange=e=>{S.airCount=+e.target.value;save();allOff();for(const x of slots)x.anchor=undefined;borders=evenBorders();draw();setTimeout(warmUp,50)};
-$('oct').onchange=e=>{S[mode+'Oct']=+e.target.value;save();allOff();warmUp();draw()};
-$('count').value=S.paperCount;$('keys').value=S.airCount;
+$('oct').onchange=e=>{S.paperOct=+e.target.value;save();allOff();warmUp();draw()};
+$('count').value=S.paperCount;$('oct').value=S.paperOct;
 for(const id of ['sound','sens'])$(id).value=S[id];
 $('pedal').checked=S.pedal;$('mic').checked=S.mic;
 addEventListener('resize',()=>{if(!$('play').hidden)fit()});

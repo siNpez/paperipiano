@@ -87,25 +87,40 @@ function find(im){
     v.sort((a,b)=>lum[b]-lum[a]);const k=v.slice(v.length*.1|0,Math.max(1,v.length*.35|0)),r=[0,0,0];k.forEach(p=>{for(let z=0;z<3;z++)r[z]+=d[p*4+z]/k.length});il.push(k.length?r:null)}
   const L3=r=>r?r[0]*.3+r[1]*.59+r[2]*.11:-1,mx=il.map((_,i)=>{const x=i%bw,y=i/bw|0;let m=null;for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){const X=x+a,Y=y+b;if(X>=0&&Y>=0&&X<bw&&Y<bh){const r=il[Y*bw+X];if(L3(r)>L3(m)*(Math.abs(a)+Math.abs(b)>1?1.12:1.02))m=r}}return m||[200,200,200]});
   const light=(x,y,z)=>{const fx=cl(x/B-.5,0,bw-1),fy=cl(y/B-.5,0,bh-1),x0=fx|0,y0=fy|0,x1=Math.min(bw-1,x0+1),y1=Math.min(bh-1,y0+1),a=fx-x0,b=fy-y0;return(mx[y0*bw+x0][z]*(1-a)+mx[y0*bw+x1][z]*a)*(1-b)+(mx[y1*bw+x0][z]*(1-a)+mx[y1*bw+x1][z]*a)*b};
-  const clean=new Uint8ClampedArray(N*3),R=new Float32Array(N).fill(1),C=new Float32Array(N);let sd=0,sc=0,sn=0;
+  const clean=new Uint8ClampedArray(N*3),R=new Float32Array(N).fill(1),C=new Float32Array(N),skin=new Uint8Array(N);let sd=0,sc=0,sn=0;
   for(let y=0;y<h;y++)for(let x=0;x<w;x++){const p=y*w+x,l=[light(x,y,0),light(x,y,1),light(x,y,2)];for(let z=0;z<3;z++)clean[p*3+z]=l[z];
-    if(H&&!inside(H,x,y))continue;const n=[d[p*4]/l[0],d[p*4+1]/l[1],d[p*4+2]/l[2]],M=Math.max(...n),m=Math.min(...n);R[p]=n[0]*.3+n[1]*.59+n[2]*.11;C[p]=(M-m)/M;if(R[p]>.9){sd+=(R[p]-1)**2;sc+=C[p];sn++}}
+    if(H&&!inside(H,x,y))continue;const n=[d[p*4]/l[0],d[p*4+1]/l[1],d[p*4+2]/l[2]],M=Math.max(...n),m=Math.min(...n);R[p]=n[0]*.3+n[1]*.59+n[2]*.11;C[p]=(M-m)/M;if(R[p]<.94&&n[0]>n[1]&&n[1]>n[2]*.95&&C[p]>.11&&C[p]<.64&&n[0]-n[1]<.42*n[0]&&n[1]>.25)skin[p]=1;if(R[p]>.9){sd+=(R[p]-1)**2;sc+=C[p];sn++}}
   // Kynnys kohinan mukaan: hyvässä valossa ohutkin viiva kelpaa. Jos ruutupaperi tms. täyttää kaiken, kiristetään.
-  sd=Math.sqrt(sd/(sn||1));sc/=sn||1;let keep=[];
-  for(const T of [cl(.93-3*sd,.76,.84),.72,.6]){
-    const raw=new Uint8Array(N),ink=new Uint8Array(N),ct=T>.73?cl(.1+3*sc,.15,.26):.3;for(let p=0;p<N;p++)if(R[p]<T||C[p]>ct)raw[p]=1;
+  sd=Math.sqrt(sd/(sn||1));sc/=sn||1;let keep=[],guest=[],pattern=false;
+  const edge=(x,y)=>{if(x<4||y<4||x>w-5||y>h-5)return true;if(!H)return false;for(const[a,b]of[[7,0],[-7,0],[0,7],[0,-7]])if(!inside(H,x+a,y+b))return true;return false};
+  // Käsi: leveä ihonvärinen alue, joka tulee reunan yli. Viivat ovat tähän liian ohuita.
+  const no=skin.map(v=>v?0:1),core=grow(no,w,h,4).map(v=>v?0:1),hands0=[],handM=new Uint8Array(N),box=k=>{let a=w,b=h,e=0,f=0;for(const p of k){const x=p%w,y=p/w|0;a=Math.min(a,x);b=Math.min(b,y);e=Math.max(e,x);f=Math.max(f,y)}return[a,b,e,f]};
+  const cores=label(core,w,h).filter(k=>k.length>40),main=cores.filter(k=>k.length>N*.0025&&k.some(p=>{const x=p%w,y=p/w|0;return edge(x-8,y)||edge(x+8,y)||edge(x,y-8)||edge(x,y+8)}));
+  for(const k of main){const b=box(k);for(const q of cores){const c=box(q);if(q===k||c[0]<b[2]+30&&c[2]>b[0]-30&&c[1]<b[3]+30&&c[3]>b[1]-30){for(const p of q)handM[p]=1;hands0.push(c)}}}
+  const cover=main.length?grow(handM,w,h,16):handM;
+  const LV=[[cl(.93-3*sd,.76,.84),cl(.1+3*sc,.15,.26)],[.74,.26],[.66,.33],[.58,.41],[.5,.5],[.42,.6]];
+  for(let lv=0;lv<LV.length;lv++){
+    const[T,ct]=LV[lv],raw=new Uint8Array(N),ink=new Uint8Array(N);for(let p=0;p<N;p++)if((R[p]<T||C[p]>ct)&&!cover[p])raw[p]=1;
     for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const p=y*w+x;if(raw[p]&&raw[p-1]+raw[p+1]+raw[p-w]+raw[p+w]+raw[p-w-1]+raw[p-w+1]+raw[p+w-1]+raw[p+w+1]>1)ink[p]=1}
+    // Kuinka monessa ruudussa on viivaa? Ruutu- ja viivapaperissa lähes kaikissa.
+    let full=0,tiles=0;for(let y=0;y+25<=h;y+=25)for(let x=0;x+25<=w;x+=25){if(H&&!(inside(H,x+2,y+2)&&inside(H,x+23,y+23)))continue;tiles++;let k=0;for(let v=0;v<25;v++)for(let u=0;u<25;u++)k+=ink[(y+v)*w+x+u];if(k>9)full++}
+    if(lv<LV.length-1&&full>.55*tiles){pattern=true;continue}
     // Lähekkäiset viivat yhteen, sisäkkäiset kuviot osaksi isompaa
-    let huge=false,S=label(grow(ink,w,h,5),w,h).map(px=>{const k=px.filter(p=>ink[p]);if(k.length<60)return null;let a=w,b=h,e=0,f=0;for(const p of k){const x=p%w,y=p/w|0;a=Math.min(a,x);b=Math.min(b,y);e=Math.max(e,x);f=Math.max(f,y)}return{k,x:a,y:b,X:e,Y:f}}).filter(s=>{if(!s||Math.hypot(s.X-s.x,s.Y-s.y)<w*.035)return false;if(s.X-s.x>w*.72&&s.Y-s.y>h*.72){huge=true;return false}return true});
+    let huge=false;guest=hands0.slice();let S=label(grow(ink,w,h,5),w,h).map(px=>{const k=px.filter(p=>ink[p]);if(k.length<60)return null;
+      // Käsi, hiha ja kynä tulevat aina paperin reunan yli, piirros ei
+      let e0=0;for(let i=0;i<k.length;i+=3)if(edge(k[i]%w,k[i]/w|0))e0++;if(e0>5){if(k.length>w*h*.004)guest.push(box(k));return null}let a=w,b=h,e=0,f=0;for(const p of k){const x=p%w,y=p/w|0;a=Math.min(a,x);b=Math.min(b,y);e=Math.max(e,x);f=Math.max(f,y)}return{k,x:a,y:b,X:e,Y:f}}).filter(s=>{if(!s||Math.hypot(s.X-s.x,s.Y-s.y)<w*.035)return false;if(s.X-s.x>w*.72&&s.Y-s.y>h*.72){huge=true;return false}return true});
     S.sort((a,b)=>(b.X-b.x)*(b.Y-b.y)-(a.X-a.x)*(a.Y-a.y));keep=[];
     for(const s of S){const o=keep.find(o=>s.x>=o.x&&s.X<=o.X&&s.y>=o.y&&s.Y<=o.Y&&(s.X-s.x)*(s.Y-s.y)<.3*(o.X-o.x)*(o.Y-o.y)&&inside(o.h??=hull(o.k.map(p=>[p%w,p/w|0])),(s.x+s.X)/2,(s.y+s.Y)/2));if(o){o.k=o.k.concat(s.k);o.h=null}else keep.push(s)}
+    // Iholta näyttävä umpinainen alue ei ole piirros
+    keep=keep.filter(s=>{const A=(s.X-s.x+1)*(s.Y-s.y+1);let m=[0,0,0];for(const p of s.k)for(let z=0;z<3;z++)m[z]+=d[p*4+z]/light(p%w,p/w|0,z)/s.k.length;s.dark=Math.max(1-(m[0]*.3+m[1]*.59+m[2]*.11),1-Math.min(...m)/Math.max(...m));const c=(m[0]-m[2])/m[0];if(A>w*h*.012&&s.k.length>.42*A&&m[0]>m[1]&&m[1]>m[2]*.96&&c>.12&&c<.62&&(m[0]-m[1])/m[0]<.45&&m[1]>.3){guest.push([s.x,s.y,s.X,s.Y]);return false}return true});
+    if(pattern){const D=Math.max(...keep.map(s=>s.dark));keep=keep.filter(s=>s.dark>.5*D&&Math.max(s.X-s.x,s.Y-s.y)<8*Math.min(s.X-s.x+1,s.Y-s.y+1))}
     if(!huge&&keep.length<=14)break}
-  return{paper:H,shapes:keep.slice(0,14).map(s=>{
-    const P=7,x0=Math.max(0,s.x-P),y0=Math.max(0,s.y-P),x1=Math.min(w-1,s.X+P),y1=Math.min(h-1,s.Y+P),W=x1-x0+1,Hh=y1-y0+1,mask=new Uint8Array(W*Hh);
+  return{paper:H,guest,shapes:keep.slice(0,14).map(s=>{
+    const P=9,x0=Math.max(0,s.x-P),y0=Math.max(0,s.y-P),x1=Math.min(w-1,s.X+P),y1=Math.min(h-1,s.Y+P),W=x1-x0+1,Hh=y1-y0+1,mask=new Uint8Array(W*Hh);
     // Kuvion väri: värikkäimmän puolikkaan keskiarvo
     const rgb=s.k.map(p=>{const x=p%w,y=p/w|0,n=[0,1,2].map(z=>d[p*4+z]/light(x,y,z));return n.concat((Math.max(...n)-Math.min(...n)))}).sort((a,b)=>b[3]-a[3]).slice(0,Math.max(1,s.k.length>>1)),m=[0,1,2].map(z=>rgb.reduce((a,v)=>a+v[z],0)/rgb.length);
     for(const p of s.k)mask[((p/w|0)-y0)*W+p%w-x0]=1;
-    const near=grow(mask,W,Hh,1),wide=grow(mask,W,Hh,4),si=new ImageData(W,Hh),pi=new ImageData(W,Hh);
+    const near=grow(mask,W,Hh,1),wide=grow(mask,W,Hh,6),si=new ImageData(W,Hh),pi=new ImageData(W,Hh);
     for(let i=0;i<W*Hh;i++){const p=(y0+(i/W|0))*w+x0+i%W;for(let z=0;z<3;z++){si.data[i*4+z]=d[p*4+z];pi.data[i*4+z]=clean[p*3+z]}
       const lr=lum[p]/(clean[p*3]*.3+clean[p*3+1]*.59+clean[p*3+2]*.11);si.data[i*4+3]=mask[i]?255:near[i]?cl((1-lr)*900,0,255):0;pi.data[i*4+3]=wide[i]?255:0}
     const hl=hull(s.k.map(p=>[p%w,p/w|0])),cx=(s.x+s.X)/2,cy=(s.y+s.Y)/2;
@@ -117,8 +132,58 @@ function kindOf([r,G,b]){const M=Math.max(r,G,b),m=Math.min(r,G,b),d=M-m;if(d<.1
 
 const images=n=>{for(const[k,i]of[['spr','si'],['pat','pi']]){n[k]=mk(n.w,n.h);n[k].getContext('2d').putImageData(n[i],0,0);delete n[i]}return n};
 // Etsintä taustasäikeessä, jotta kuva ei nyi
-let worker=null;try{worker=new Worker(URL.createObjectURL(new Blob([`const cl=${cl},hull=${hull},inside=${inside};${label}${grow}${kindOf}${find}onmessage=e=>postMessage(find(e.data))`],{type:'text/javascript'})));worker.onerror=()=>{worker=null;busy=false};worker.onmessage=e=>{busy=false;found(e.data)}}catch{worker=null}
+let worker=null;try{worker=new Worker(URL.createObjectURL(new Blob([`const cl=${cl},hull=${hull},inside=${inside};${label}${grow}${kindOf}${find}onmessage=e=>postMessage(Object.assign(find(e.data[0]),e.data[1]))`],{type:'text/javascript'})));worker.onerror=()=>{worker=null;busy=false};worker.onmessage=e=>{busy=false;found(e.data)}}catch{worker=null}
 let busy=false;
+
+/* ---------- Paperin seuranta: kuviot kiinnittyvät paperiin, eivät ruutuun ---------- */
+// Affiinimuunnos [a,b,c,d,e,f]: x'=ax+cy+e, y'=bx+dy+f. M vie paperin koordinaateista ruudulle.
+const I=[1,0,0,1,0,0],mul=(m,n)=>[m[0]*n[0]+m[2]*n[1],m[1]*n[0]+m[3]*n[1],m[0]*n[2]+m[2]*n[3],m[1]*n[2]+m[3]*n[3],m[0]*n[4]+m[2]*n[5]+m[4],m[1]*n[4]+m[3]*n[5]+m[5]],ap=(m,x,y)=>[m[0]*x+m[2]*y+m[4],m[1]*x+m[3]*y+m[5]];
+const inv=m=>{const D=m[0]*m[3]-m[1]*m[2]||1e-9;return[m[3]/D,-m[1]/D,-m[2]/D,m[0]/D,(m[2]*m[5]-m[3]*m[4])/D,(m[1]*m[4]-m[0]*m[5])/D]};
+let M=I,key=null,A=I,lost=false,tc=mk(8,8);
+function pyramid(){ // pieni harmaakuva kolmessa koossa
+  const k=320/Math.max(PW,PH),w=Math.round(PW*k),h=Math.round(PH*k);if(tc.width!==w||tc.height!==h)tc=mk(w,h);
+  const x=tc.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0,w,h);const d=x.getImageData(0,0,w,h).data,out=[];let G=new Float32Array(w*h);for(let i=0;i<G.length;i++)G[i]=d[i*4]*.3+d[i*4+1]*.59+d[i*4+2]*.11;
+  let W=w,H=h;for(let l=0;l<3;l++){out.push({G,W,H});const u=W>>1,v=H>>1,N=new Float32Array(u*v);for(let y=0;y<v;y++)for(let X=0;X<u;X++){const p=y*2*W+X*2;N[y*u+X]=(G[p]+G[p+1]+G[p+W]+G[p+W+1])/4}G=N;W=u;H=v}
+  out.k=k;return out}
+function corners(P){ // paras kulmapiste joka ruudusta, ei käden päältä
+  const{G,W,H}=P[0],q=16,out=[];
+  const hp=hands.flatMap(h=>h.p.map(p=>{const[x,y]=ap(M,p.x,p.y);return[x*P.k,y*P.k,(h.size*P.k*.3)**2]}));
+  for(let by=0;by<H-q/2;by+=q)for(let bx=0;bx<W-q/2;bx+=q){let best=60,b=null;
+    for(let y=Math.max(9,by);y<Math.min(H-9,by+q);y+=2)for(let x=Math.max(9,bx);x<Math.min(W-9,bx+q);x+=2){let a=0,c=0,d=0;
+      for(let v=-2;v<3;v+=2)for(let u=-2;u<3;u+=2){const p=(y+v)*W+x+u,gx=G[p+1]-G[p-1],gy=G[p+W]-G[p-W];a+=gx*gx;c+=gy*gy;d+=gx*gy}
+      const e=(a+c)/2-Math.sqrt(((a-c)/2)**2+d*d);if(e>best){best=e;b=[x,y]}}
+    if(b&&!hp.some(p=>(p[0]-b[0])**2+(p[1]-b[1])**2<p[2]))out.push(b)}
+  return out}
+const smp=({G,W,H},x,y)=>{x=cl(x,0,W-1.01);y=cl(y,0,H-1.01);const a=x|0,b=y|0,u=x-a,v=y-b,p=b*W+a;return(G[p]*(1-u)+G[p+1]*u)*(1-v)+(G[p+W]*(1-u)+G[p+W+1]*u)*v};
+function flow(P,Q,p,g0){ // Lucas-Kanade karkeasta tarkkaan
+  let gx=g0[0]-p[0],gy=g0[1]-p[1],err=99;gx/=4;gy/=4;const R=4;
+  for(let l=2;l>=0;l--){const a=P[l],b=Q[l],s=1<<l,px=p[0]/s,py=p[1]/s,T=[],X=[],Y=[];let xx=0,yy=0,xy=0,m=0;
+    for(let v=-R;v<=R;v++)for(let u=-R;u<=R;u++){const t=smp(a,px+u,py+v),ix=(smp(a,px+u+1,py+v)-smp(a,px+u-1,py+v))/2,iy=(smp(a,px+u,py+v+1)-smp(a,px+u,py+v-1))/2;T.push(t);X.push(ix);Y.push(iy);xx+=ix*ix;yy+=iy*iy;xy+=ix*iy;m+=t}
+    const D=xx*yy-xy*xy,n=T.length;m/=n;if(D<1){gx*=l?2:1;gy*=l?2:1;continue}
+    for(let k=0;k<7;k++){const S=[];let q=0,i=0;for(let v=-R;v<=R;v++)for(let u=-R;u<=R;u++){const z=smp(b,px+gx+u,py+gy+v);S.push(z);q+=z}q/=n;let bx=0,by=0;err=0;for(;i<n;i++){const e=T[i]-m-S[i]+q;bx+=e*X[i];by+=e*Y[i];err+=Math.abs(e)}
+      const dx=(yy*bx-xy*by)/D,dy=(xx*by-xy*bx)/D;gx+=dx;gy+=dy;if(dx*dx+dy*dy<.0004)break}
+    err/=n;if(l){gx*=2;gy*=2}}
+  return err<9?[p[0]+gx,p[1]+gy]:null}
+function simi(L){ // pienimmän neliösumman siirto + kierto + skaala
+  let n=L.length,ax=0,ay=0,bx=0,by=0;for(const[p,q]of L){ax+=p[0]/n;ay+=p[1]/n;bx+=q[0]/n;by+=q[1]/n}let s=0,t=0,d=0;for(const[p,q]of L){const x=p[0]-ax,y=p[1]-ay,u=q[0]-bx,v=q[1]-by;s+=x*u+y*v;t+=x*v-y*u;d+=x*x+y*y}
+  if(d<1e-6)return[1,0,0,1,bx-ax,by-ay];const a=s/d,b=t/d;return[a,b,-b,a,bx-a*ax+b*ay,by-b*ax-a*ay]}
+function affine(L){const n=L.length;let ax=0,ay=0,bx=0,by=0;for(const[p,q]of L){ax+=p[0]/n;ay+=p[1]/n;bx+=q[0]/n;by+=q[1]/n}let xx=0,yy=0,xy=0,xu=0,yu=0,xv=0,yv=0;
+  for(const[p,q]of L){const x=p[0]-ax,y=p[1]-ay,u=q[0]-bx,v=q[1]-by;xx+=x*x;yy+=y*y;xy+=x*y;xu+=x*u;yu+=y*u;xv+=x*v;yv+=y*v}const D=xx*yy-xy*xy;if(D<.02*xx*yy)return simi(L);
+  const a=(xu*yy-yu*xy)/D,c=(yu*xx-xu*xy)/D,b=(xv*yy-yv*xy)/D,d=(yv*xx-xv*xy)/D;return[a,b,c,d,bx-a*ax-c*ay,by-b*ax-d*ay]}
+function coarse(P,Q){const a=P[2],b=Q[2],w=a.W,h=a.H;let best=1e18,r=[0,0];
+  for(let dy=-14;dy<=14;dy++)for(let dx=-20;dx<=20;dx++){let n=0,s=0,m=0;for(let y=Math.max(2,2-dy);y<Math.min(h-2,h-2-dy);y+=3)for(let x=Math.max(2,2-dx);x<Math.min(w-2,w-2-dx);x+=3){const e=a.G[y*w+x]-b.G[(y+dy)*w+x+dx];s+=e*e;m+=e;n++}if(n<60)continue;s=s/n-(m/n)**2;if(s<best){best=s;r=[dx*4,dy*4]}}
+  return r}
+function follow(){ // vertaa avainkuvaan, joten edestakainen heilunta ei kerrytä virhettä
+  const Q=pyramid(),fresh=()=>{key={P:Q,pts:corners(Q),M};A=I};
+  if(!key||key.P[0].W!==Q[0].W||key.P[0].H!==Q[0].H||key.pts.length<6){fresh();return}
+  let L=[],best=[];const near=(m,t)=>L.filter(([p,q])=>{const z=ap(m,...p);return(z[0]-q[0])**2+(z[1]-q[1])**2<t}),tryFrom=g=>{L=[];best=[];for(const p of key.pts){const q=flow(key.P,Q,p,ap(g,...p));if(q&&q[0]>2&&q[1]>2&&q[0]<Q[0].W-3&&q[1]<Q[0].H-3)L.push([p,q])}
+  if(L.length>5)for(let i=0;i<70;i++){const a=L[Math.random()*L.length|0],b=L[Math.random()*L.length|0];if(Math.hypot(a[0][0]-b[0][0],a[0][1]-b[0][1])<25)continue;const m=simi([a,b]);if(Math.abs(Math.hypot(m[0],m[1])-1)>.4)continue;const k=near(m,2.6);if(k.length>best.length)best=k}};
+  tryFrom(A);if(best.length<8||best.length<.35*key.pts.length){const b0=best,L0=L,[x,y]=coarse(key.P,Q);tryFrom([1,0,0,1,x,y]);if(b0.length>=best.length){best=b0;L=L0}}
+  if(best.length<6||best.length<.3*L.length){lost=true;fresh();return}
+  let m=best.length>16?affine(best):simi(best);best=near(m,1.3);if(best.length>5)m=best.length>16?affine(best):simi(best);
+  A=m;const k=Q.k;M=mul([m[0],m[1],m[2],m[3],m[4]/k,m[5]/k],key.M);
+  if(best.length<.45*key.pts.length||Math.hypot(m[4]+(m[0]-1)*Q[0].W/2,m[5]+(m[3]-1)*Q[0].H/2)>45)fresh()}
+const resetTrack=()=>{M=A=I;key=null;lost=false};
 
 /* ---------- Ääni ja silmukka: 2 tahtia, 16-osat ---------- */
 let ac,out,noise;const STEP=.15,LEN=32,PENTA=[0,2,4,7,9];let t0=null,next=0,vis=[];
@@ -152,31 +217,44 @@ $('clear').onclick=clearLoop;
 
 /* ---------- Herääminen ---------- */
 // Ehdokas varmistuu, kun se löytyy samasta kohdasta reilun sekunnin ajan. Varmuus näkyy piirtyvänä reunuksena.
-const same=(o,n)=>Math.hypot(o.cx-n.cx,o.cy-n.cy)<.35*Math.max(o.w,o.h)&&Math.max(o.w,o.h)/Math.max(n.w,n.h)>.6&&Math.max(o.w,o.h)/Math.max(n.w,n.h)<1.65;
-const byHand=n=>hands.some(h=>h.p.some(p=>p.x>n.x-12&&p.x<n.x+n.w+12&&p.y>n.y-12&&p.y<n.y+n.h+12));
-let wakeAt=0;
+const same=(o,n)=>Math.hypot(o.wx-n.wx,o.wy-n.wy)<.35*Math.max(o.w,o.h)&&Math.max(o.w,o.h)/Math.max(n.w,n.h)>.6&&Math.max(o.w,o.h)/Math.max(n.w,n.h)<1.65;
+const byGuest=(n,G)=>G.some(([a,b,e,f])=>n.x<e+25&&n.x+n.w>a-25&&n.y<f+25&&n.y+n.h>b-25);
+const byHand=n=>hands.some(h=>h.p.some(p=>{const[x,y]=ap(inv(n.K),p.x,p.y);return x>n.x-12&&x<n.x+n.w+12&&y>n.y-12&&y<n.y+n.h+12}));
+let wakeAt=0,scanId=0;const errs=[];
 function wake(n){const now=performance.now();wakeAt=Math.max(now+60,wakeAt+230);shapes.push(Object.assign(n,{steps:[],seen:now,born:wakeAt,seed:Math.random()*9,sung:false}));shapes.sort((a,b)=>b.w*b.h-a.w*a.h)}
 function found(res){
-  if(!live)return;const now=performance.now();paper=res.paper;const fresh=[];
+  if(!live||res.id!==scanId)return;const now=performance.now(),fresh=[];let K=inv(res.M);
+  const put=()=>{for(const n of res.shapes){n.K=K;[n.wx,n.wy]=ap(K,n.cx,n.cy)}};put();
+  // Korjaa seurannan virheen herätettyjen kuvioiden avulla
+  const clear=res.shapes.filter(n=>!byHand(n)&&!byGuest(n,res.guest));
+  if(shapes.length&&clear.length){
+    const pair=(dx,dy,t)=>{const L=[];for(const o of shapes){let b=null,bd=t*Math.max(o.w,o.h)+6;for(const n of clear){const q=Math.max(o.w,o.h)/Math.max(n.w,n.h),d=Math.hypot(n.wx+dx-o.wx,n.wy+dy-o.wy);if(q>.75&&q<1.33&&d<bd){bd=d;b=n}}if(b)L.push([[b.wx,b.wy],[o.wx,o.wy]])}return L};
+    let L=pair(0,0,.3);
+    if(L.length<Math.min(2,shapes.length)||lost&&L.length<shapes.length*.6)for(const o of shapes)for(const n of clear)if(o.kind===n.kind){const k=pair(o.wx-n.wx,o.wy-n.wy,.2);if(k.length>L.length)L=k}
+    if(L.length){const e=L.length>2?simi(L):(()=>{let x=0,y=0;for(const[p,q]of L){x+=(q[0]-p[0])/L.length;y+=(q[1]-p[1])/L.length}return[1,0,0,1,x,y]})(),far=Math.max(...L.map(([p,q])=>Math.hypot(p[0]-q[0],p[1]-q[1]))),g=far>12?1:.35,f=e.map((v,i)=>I[i]+(v-I[i])*g);
+      errs.push(far);if(errs.length>400)errs.shift();const F=inv(f);M=mul(M,F);if(key)key.M=mul(key.M,F);K=mul(f,K);put();lost=false}
+  }else if(!shapes.length)lost=false;
+  paper=res.paper&&{h:res.paper,K};
   for(const n of res.shapes){
     const o=shapes.find(o=>same(o,n)&&o.seen!==now);
-    if(o){o.seen=now;if(byHand(n))continue;if(Math.hypot(o.cx-n.cx,o.cy-n.cy)>2.5||now-(o.shot||0)>4000){images(n);Object.assign(o,n,{kind:o.kind,size:o.size,shot:now})}continue}
-    if(shapes.some(o=>inside(o.hull,n.cx,n.cy))||byHand(n))continue;
+    if(o){o.seen=now;if(byHand(n))continue;if(now-(o.shot||now)>6000&&!hands.length&&!lost&&!res.guest.length){images(n);Object.assign(o,n,{kind:o.kind,size:o.size,shot:now})}o.shot??=now;continue}
+    if(lost||at(n.wx,n.wy)||byHand(n)||byGuest(n,res.guest))continue;
     const c=cand.find(c=>same(c,n));n.first=c?c.first:now;n.sure=cl((now-n.first)/1300,0,1);n.t=now;fresh.push(n)}
   for(const c of cand)if(now-c.t<600&&!fresh.some(n=>same(c,n)))fresh.push(c); // yksi huti ei nollaa
   cand=fresh;
-  if(!hands.length)shapes=shapes.filter(o=>now-o.seen<3500);
+  // Poistetaan vain, jos kuvion pitäisi näkyä mutta sitä ei löydy
+  if(!hands.length&&!lost&&!res.guest.length)shapes=shapes.filter(o=>{const[x,y]=ap(M,o.wx,o.wy);if(x<o.w*.6||y<o.h*.6||x>PW-o.w*.6||y>PH-o.h*.6)o.seen=now;return now-o.seen<5000});
   for(const n of cand.filter(n=>n.sure>=1&&n.t===now)){cand.splice(cand.indexOf(n),1);wake(images(n))}
   status()}
 function status(){
   const n=cand.length,k=n===1?'kuvion':n+' kuviota';$('state').hidden=!live||!ready||(shapes.length>0&&!n);$('wake').hidden=!n;if($('state').hidden)return;
   $('st1').textContent=n?'Löysin '+k:paper?'Paperi löytyi':'Etsin paperia';
-  $('st2').textContent=n?(hands.length?'Kädet voivat olla kuvassa, kunhan eivät peitä kuviota.':'Pidä kuva hetki paikallaan.'):paper?'Piirrä paksulla kynällä iso kuvio.':'Suuntaa kamera valkoiseen paperiin.'}
+  $('st2').textContent=n?(hands.length?'Kädet voivat olla kuvassa, kunhan eivät peitä kuviota.':'Pieni heilunta ei haittaa.'):paper?'Piirrä paksulla kynällä iso kuvio.':'Suuntaa kamera valkoiseen paperiin.'}
 $('wake').onclick=()=>{audio();for(const n of cand)wake(images(n));cand=[];status()};
-const at=(x,y)=>{let r=null;for(const s of shapes)if(inside(s.hull,x,y))r=s;return r}; // pienin viimeisenä
+const at=(x,y)=>{let r=null;for(const s of shapes)if(inside(s.hull,...ap(inv(s.K),x,y)))r=s;return r}; // pienin viimeisenä
 
 /* ---------- Piirto ---------- */
-let ov=mk(8,8),og=ov.getContext('2d');
+let seenT=-1,ov=mk(8,8),og=ov.getContext('2d');
 function fit(){const v=$('view'),k=Math.min(v.clientWidth/PW,v.clientHeight/PH),D=Math.min(2,devicePixelRatio||1);c.style.width=PW*k+'px';c.style.height=PH*k+'px';const z=Math.min(1600/PW,k*D);c.width=ov.width=PW*z|0;c.height=ov.height=PH*z|0}
 function shapeDraw(s,now){
   const age=(now-s.born)/1000;if(age<0)return;
@@ -188,30 +266,30 @@ function shapeDraw(s,now){
   for(let i=0;i<n;i++){const v=s.h*i/n,H=s.h/n,p=T(0,v+H/2),y=T(0,v)[1];og.drawImage(s.spr,0,v,s.w,Math.min(H+1,s.h-v),p[0],y,s.w*sx,(H+1)*sy)}
   // Silmät ja laulava suu
   const R=cl(Math.min(s.w,s.h)*.13,5,22)*(age<.5?Math.min(1.25,age*4):1),blink=Math.sin(now/1000*1.1+s.seed*7)>.985?.12:1;
-  let look=[Math.sin(now/1700+s.seed)*.4,.2],near=1e9;for(const h of hands){const q=h.tip,d=Math.hypot(q.x-s.cx,q.y-s.cy);if(d<near){near=d;look=[(q.x-s.cx)/(d+30),(q.y-s.cy)/(d+30)]}}
+  let look=[Math.sin(now/1700+s.seed)*.4,.2],near=1e9;for(const h of hands){const[x,y]=ap(inv(s.K),h.tip.x,h.tip.y),d=Math.hypot(x-s.cx,y-s.cy);if(d<near){near=d;look=[(x-s.cx)/(d+30),(y-s.cy)/(d+30)]}}
   for(const k of[-1,1]){const[x,y]=T(s.w/2+k*R*1.12,s.h*.36);og.fillStyle='#fff';og.strokeStyle='#1c1a1f';og.lineWidth=Math.max(1.4,R*.14);og.beginPath();og.ellipse(x,y,R,R*blink*(1+e*.25),0,0,7);og.fill();og.stroke();
     if(blink===1){og.fillStyle='#1c1a1f';og.beginPath();og.arc(x+look[0]*R*.45,y+look[1]*R*.45,R*.48,0,7);og.fill();og.fillStyle='#fff';og.beginPath();og.arc(x+look[0]*R*.45-R*.16,y+look[1]*R*.45-R*.18,R*.15,0,7);og.fill()}}
   if(e>.06){const[x,y]=T(s.w/2,s.h*.36+R*2.1);og.fillStyle='#1c1a1f';og.beginPath();og.ellipse(x,y,R*(.35+.5*e),R*(.2+1.1*e),0,0,7);og.fill();og.fillStyle='#ff6f7d';og.beginPath();og.ellipse(x,y+R*.55*e,R*.4*e,R*.35*e,0,0,7);og.fill()}
 }
 const NAME={voice:'laulu',drum:'rumpu',piano:'piano',bass:'basso',bell:'kello'},COL={voice:'#1c1a1f',drum:'#d92b2b',piano:'#2463d6',bass:'#1f9d4d',bell:'#f2a900'};
-function marks(now){ // mitä ohjelma näkee juuri nyt: paperin reuna, kuviot ja niiden soitin
+function marks(now,V){ // mitä ohjelma näkee juuri nyt: paperin reuna, kuviot ja niiden soitin
   const path=h=>{g.beginPath();h.forEach(([x,y])=>g.lineTo(x,y));g.closePath()};g.lineJoin=g.lineCap='round';
-  if(paper&&!shapes.length){path(paper);g.setLineDash([14,12]);g.lineDashOffset=-now/60;g.lineWidth=3;g.strokeStyle='#ffffffcc';g.stroke();g.setLineDash([])}
-  for(const n of cand){const s=cl((now-n.first)/1300,0,1);let L=0;n.hull.forEach((p,i)=>{const q=n.hull[(i+1)%n.hull.length];L+=Math.hypot(p[0]-q[0],p[1]-q[1])});
+  if(paper&&!shapes.length){g.setTransform(...mul(V,paper.K));path(paper.h);g.setLineDash([14,12]);g.lineDashOffset=-now/60;g.lineWidth=3;g.strokeStyle='#ffffffcc';g.stroke();g.setLineDash([])}
+  for(const n of cand){g.setTransform(...mul(V,n.K));const s=cl((now-n.first)/1300,0,1);let L=0;n.hull.forEach((p,i)=>{const q=n.hull[(i+1)%n.hull.length];L+=Math.hypot(p[0]-q[0],p[1]-q[1])});
     path(n.hull);g.lineWidth=7;g.strokeStyle='#ffffffb0';g.stroke();g.setLineDash([L*s,L]);g.lineDashOffset=0;g.lineWidth=5;g.strokeStyle=COL[n.kind];g.stroke();g.setLineDash([]);
     g.font='700 17px "Atkinson Hyperlegible",sans-serif';g.textAlign='center';g.textBaseline='middle';const w=g.measureText(NAME[n.kind]).width+18,y=Math.max(16,n.y-16);g.fillStyle=COL[n.kind];g.beginPath();g.roundRect(n.cx-w/2,y-13,w,26,8);g.fill();g.fillStyle=n.kind==='bell'?'#1c1a1f':'#fff';g.fillText(NAME[n.kind],n.cx,y+1)}
 }
 function frame(now){
   requestAnimationFrame(frame);if(!c.width)return;
   const z=c.width/PW;g.setTransform(1,0,0,1,0,0);
-  if(live){if(video.readyState<2)return;g.save();if(mirror){g.translate(c.width,0);g.scale(-1,1)}g.drawImage(video,0,0,c.width,c.height);g.restore()}else if(demo)g.drawImage(demo,0,0,c.width,c.height);
+  if(live){if(video.readyState<2)return;g.save();if(mirror){g.translate(c.width,0);g.scale(-1,1)}g.drawImage(video,0,0,c.width,c.height);g.restore();if(video.currentTime!==seenT){seenT=video.currentTime;follow();if(now-(scan.t||0)>260){scan.t=now;scan()}}}else if(demo)g.drawImage(demo,0,0,c.width,c.height);
   if(ac)vis=vis.filter(([s,t])=>{if(t<=ac.currentTime){s.bump=now;return false}return true});
-  og.setTransform(1,0,0,1,0,0);og.clearRect(0,0,ov.width,ov.height);og.setTransform(z,0,0,z,0,0);
-  for(const s of shapes)shapeDraw(s,now);
+  og.setTransform(1,0,0,1,0,0);og.clearRect(0,0,ov.width,ov.height);const Z=[z,0,0,z,0,0],V=mul(Z,M);
+  for(const s of shapes){og.setTransform(...mul(V,s.K));shapeDraw(s,now)}og.setTransform(...V);
   // Oikea käsi jää kuvioiden eteen
   if(hands.length){og.globalCompositeOperation='destination-out';og.lineCap=og.lineJoin='round';for(const h of hands){og.lineWidth=h.size*.24;const p=h.p;og.beginPath();for(const f of[[0,1,2,3,4],[0,5,6,7,8],[5,9,10,11,12],[9,13,14,15,16],[0,17,18,19,20]])f.forEach((i,k)=>k?og.lineTo(p[i].x,p[i].y):og.moveTo(p[i].x,p[i].y));og.stroke();og.beginPath();for(const i of[0,5,9,13,17])og.lineTo(p[i].x,p[i].y);og.fill()}og.globalCompositeOperation='source-over'}
   g.drawImage(ov,0,0);
-  g.setTransform(z,0,0,z,0,0);if(live)marks(now);for(const h of hands){g.beginPath();g.arc(h.tip.x,h.tip.y,7,0,7);g.fillStyle='#d92b2b';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke()}
+  g.setTransform(z,0,0,z,0,0);if(live)marks(now,V);g.setTransform(...V);for(const h of hands){g.beginPath();g.arc(h.tip.x,h.tip.y,7,0,7);g.fillStyle='#d92b2b';g.fill();g.lineWidth=2.5;g.strokeStyle='#fff';g.stroke()}
 }
 
 /* ---------- Sormi paperilla ---------- */
@@ -232,22 +310,22 @@ function onHands(list,t){
   for(const s of free)if(t-s.t>250)slots.splice(slots.indexOf(s),1);
   hands=list;
 }
-c.addEventListener('pointerdown',e=>{audio();const r=c.getBoundingClientRect(),s=at((e.clientX-r.left)/r.width*PW,(e.clientY-r.top)/r.height*PH);if(s)hit(s)});
+c.addEventListener('pointerdown',e=>{audio();const r=c.getBoundingClientRect(),s=at(...ap(inv(M),(e.clientX-r.left)/r.width*PW,(e.clientY-r.top)/r.height*PH));if(s)hit(s)});
 
 /* ---------- Kamera ---------- */
-const MP='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';let model,run=0,stream,capT;
+const MP='https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/';let sentK=I,model,run=0,stream,capT;
 const say=(t,ms)=>{clearTimeout(capT);$('cap').textContent=t;$('cap').hidden=!t;if(ms)capT=setTimeout(()=>$('cap').hidden=true,ms)};
 async function loadModel(){if(model)return;
   if(!window.Hands)await new Promise((ok,no)=>{const s=document.createElement('script');s.src=MP+'hands.js';s.crossOrigin='anonymous';s.onload=ok;s.onerror=()=>{s.remove();no(new Error('net'))};document.head.append(s)});
   const m=new Hands({locateFile:f=>MP+f});m.setOptions({maxNumHands:2,modelComplexity:1,minDetectionConfidence:.6,minTrackingConfidence:.55});
-  m.onResults(r=>{if(live)onHands((r.multiHandLandmarks||[]).map(p=>({p:p.map(q=>({x:(mirror?1-q.x:q.x)*PW,y:q.y*PH}))})),performance.now())});await m.initialize();model=m}
+  m.onResults(r=>{if(live)onHands((r.multiHandLandmarks||[]).map(p=>({p:p.map(q=>{const[x,y]=ap(sentK,(mirror?1-q.x:q.x)*PW,q.y*PH);return{x,y}})})),performance.now())});await m.initialize();model=m}
 async function camera(){stream?.getTracks().forEach(t=>t.stop());if(!navigator.mediaDevices?.getUserMedia)throw new Error('nocam');
   stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:facing,width:{ideal:1280},height:{ideal:720},aspectRatio:{ideal:16/9},frameRate:{ideal:60}}});mirror=facing==='user';video.srcObject=stream;await video.play();size()}
-function size(){const A=video.videoWidth/video.videoHeight||16/9;PW=A>1?800:Math.round(800*A);PH=A>1?Math.round(800/A):800;snap=mk(PW,PH);shapes=[];cand=[];paper=null;fit()}
+function size(){const A=video.videoWidth/video.videoHeight||16/9;PW=A>1?800:Math.round(800*A);PH=A>1?Math.round(800/A):800;snap=mk(PW,PH);shapes=[];cand=[];paper=null;scanId++;resetTrack();fit()}
 video.addEventListener('resize',()=>{if(live)size()});
 function scan(){ // etsii koko ajan, noin 3-4 kertaa sekunnissa
-  if(busy)return;const x=snap.getContext('2d',{willReadFrequently:true});x.save();if(mirror){x.translate(PW,0);x.scale(-1,1)}x.drawImage(video,0,0,PW,PH);x.restore();const im=x.getImageData(0,0,PW,PH);
-  if(worker){busy=true;worker.postMessage(im,[im.data.buffer])}else found(find(im))}
+  if(busy||!ready)return;const x=snap.getContext('2d',{willReadFrequently:true});x.drawImage(c,0,0,PW,PH);const im=x.getImageData(0,0,PW,PH),m={M,id:scanId};
+  if(worker){busy=true;worker.postMessage([im,m],[im.data.buffer])}else found(Object.assign(find(im),m))}
 let ready=false;
 async function begin(){
   audio();live=true;const id=++run;clearLoop();shapes=[];cand=[];paper=null;hands=[];ready=false;document.body.classList.add('live');for(const k of['quit','swap','clear'])$(k).hidden=false;
@@ -258,13 +336,13 @@ async function begin(){
   ready=true;status();say('Ladataan käsien tunnistusta, noin 15 Mt. Kuvioita voi jo soittaa napauttamalla ruutua.');
   let hand=false,last=-1;loadModel().then(()=>{hand=true;if(id===run)say('Kosketa kuvioita etusormella.',6000)}).catch(e=>{console.error(e);if(id===run)say('Käsien tunnistus ei latautunut. Soita napauttamalla ruutua.')});
   (async function loop(){if(id!==run)return;
-    if(video.currentTime!==last&&video.readyState>=2&&!document.hidden){last=video.currentTime;if(hand)try{await model.send({image:video})}catch(e){console.error(e)}
-      const n=performance.now();if(id===run&&n-(scan.t||0)>260){scan.t=n;scan()}}
+    if(video.currentTime!==last&&video.readyState>=2&&!document.hidden){last=video.currentTime;if(hand)try{sentK=inv(M);await model.send({image:video})}catch(e){console.error(e)}
+}
     requestAnimationFrame(loop)})();
 }
 function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null}
 $('go').onclick=begin;
-$('quit').onclick=()=>{run++;stopCam();live=false;hands=[];cand=[];status();slots.length=0;clearLoop();say('');document.body.classList.remove('live');for(const k of['quit','swap','clear'])$(k).hidden=true;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});startDemo()};
+$('quit').onclick=()=>{run++;stopCam();live=false;hands=[];cand=[];scanId++;resetTrack();status();slots.length=0;clearLoop();say('');document.body.classList.remove('live');for(const k of['quit','swap','clear'])$(k).hidden=true;if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});startDemo()};
 $('swap').onclick=async()=>{facing=facing==='user'?'environment':'user';clearLoop();try{await camera();lastHand=performance.now()}catch{say('Toista kameraa ei saatu auki.',4000)}};
 
 /* ---------- Esimerkkipiirros ---------- */
@@ -279,10 +357,10 @@ function startDemo(){
   at(...L.worm,'#1f9d4d',11,()=>blob(142,62,4,.1,1));
   at(...L.sun,'#f2a900',9,()=>{blob(36,35,3,.03);for(let i=0;i<9;i++){const a=i*.698;x.moveTo(Math.cos(a)*40,Math.sin(a)*40);x.lineTo(Math.cos(a)*60,Math.sin(a)*60)}});
   at(...L.hat,'#d92b2b',8,()=>blob(28,28,3,.05));
-  shapes=[];wakeAt=performance.now()+240;fit();for(const n of find(x.getImageData(0,0,PW,PH)).shapes)wake(images(n))}
+  shapes=[];wakeAt=performance.now()+240;fit();resetTrack();for(const n of find(x.getImageData(0,0,PW,PH)).shapes){n.K=I;n.wx=n.cx;n.wy=n.cy;wake(images(n))}}
 const ro=new ResizeObserver(()=>{live?fit():startDemo()});ro.observe($('view'));
 requestAnimationFrame(frame);
-window.piirros={find,get cand(){return cand},get paper(){return paper},onHands,scan,begin,get shapes(){return shapes},get hands(){return hands},get P(){return[PW,PH]},get t0(){return t0},video};
+window.piirros={find,errs,get M(){return M},get lost(){return lost},follow,get cand(){return cand},get paper(){return paper},onHands,scan,begin,get shapes(){return shapes},get hands(){return hands},get P(){return[PW,PH]},get t0(){return t0},video};
 }
 </script>
 </body>
